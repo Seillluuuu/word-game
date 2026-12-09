@@ -35,6 +35,8 @@ button{font:inherit;cursor:pointer;border:0}
 .label{font-size:15px;color:var(--soft);margin:0 0 10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .lv{background:var(--bg);border-radius:18px;padding:14px 10px;text-align:center;box-shadow:0 4px 0 var(--line);transition:transform .1s}
+.lv:disabled{opacity:.45}
+.lv b{overflow-wrap:anywhere}
 .lv b{display:block;font-size:24px;font-weight:400}
 .lv small{color:var(--soft);font-size:13px}
 .lv.sel{background:var(--sun);box-shadow:0 4px 0 #d9ab00}
@@ -58,14 +60,14 @@ button{font:inherit;cursor:pointer;border:0}
   <!-- 시작 화면 -->
   <section class="screen on" id="home">
     <div class="panel">
-      <p class="label">레벨을 골라요</p>
+      <p class="label">우리 반을 골라요</p>
       <div class="grid" id="levels"></div>
     </div>
     <div class="panel">
       <p class="label">어떤 문제?</p>
       <div class="seg" id="dirs">
-        <button data-v="ko2en" class="sel">한글 보고 영어 쓰기</button>
-        <button data-v="en2ko">영어 보고 한글 쓰기</button>
+        <button data-v="ko2en" class="sel">한글 → 영어</button>
+        <button data-v="en2ko">영어 → 한글</button>
       </div>
       <p class="label" style="margin-top:16px">어떻게 풀까요?</p>
       <div class="seg" id="modes">
@@ -258,12 +260,13 @@ function toWords(rows){
 }
 
 // 스크립트 태그로 시트 읽기 (파일로 열어도 동작, CORS 영향 없음)
-function gvizRows(sheetUrl){
+let cbSeq=0;
+function gvizRows(sheetUrl, tab){
   return new Promise((ok,fail)=>{
     const id = (sheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)||[])[1];
     if(!id || id==='e') return fail(new Error('시트 ID를 못 찾음'));
     const g = (sheetUrl.match(/gid=(\d+)/)||[])[1];
-    const cb = '__sheet'+Date.now();
+    const cb = '__sheet'+Date.now()+'_'+(cbSeq++);
     const s = document.createElement('script');
     const timer = setTimeout(()=>{ cleanup(); fail(new Error('응답 없음')) }, 10000);
     function cleanup(){ clearTimeout(timer); delete window[cb]; s.remove(); }
@@ -275,7 +278,7 @@ function gvizRows(sheetUrl){
       ok(rows);
     };
     s.onerror = ()=>{ cleanup(); fail(new Error('시트가 공개 상태가 아니거나 인터넷 연결 문제')) };
-    s.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?headers=1&tqx=out:json;responseHandler:${cb}${g?'&gid='+g:''}&_=${Date.now()}`;
+    s.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?headers=1&tqx=out:json;responseHandler:${cb}${tab? '&sheet='+encodeURIComponent(tab) : (g?'&gid='+g:'')}&_=${Date.now()}`;
     document.head.append(s);
   });
 }
@@ -289,7 +292,18 @@ async function load(){
     try{
       let w;
       if(/\/spreadsheets\/d\/(?!e\/)/.test(raw)){
-        w = toWords(await gvizRows(raw));
+        // 1) 반목록 탭에서 반 이름 읽기 → 2) 반마다 같은 이름의 탭 읽기
+        let classes = null;
+        try{
+          const list = await gvizRows(raw, '반목록');
+          if((list[0][0]||'').trim()==='반명') classes = list.slice(1).map(r=>(r[0]||'').trim()).filter(Boolean);
+        }catch(e){}
+        if(classes && classes.length){
+          const per = await Promise.all(classes.map(c=>gvizRows(raw,c).then(rows=>toWords(rows).map(x=>({...x,lv:c}))).catch(()=>[])));
+          w = per.flat(); state.order = classes;
+        } else {
+          w = toWords(await gvizRows(raw));
+        }
       } else {
         const res = await fetch(url, {cache:'no-store'});
         if(!res.ok) throw new Error('HTTP '+res.status);
@@ -308,16 +322,17 @@ async function load(){
 
 function setWords(w){
   state.words = w;
-  const seen=[]; w.forEach(x=>{ if(!seen.includes(x.lv)) seen.push(x.lv) });
+  let seen=[]; w.forEach(x=>{ if(!seen.includes(x.lv)) seen.push(x.lv) });
   if(seen.every(s=>!isNaN(s))) seen.sort((a,b)=>a-b);
+  if(state.order) seen = state.order.slice();
   state.levels = seen;
   const box=$('levels'); box.innerHTML='';
   seen.forEach(lv=>{
     const b=document.createElement('button'); b.className='lv';
     const n=w.filter(x=>x.lv===lv).length;
     const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `레벨 ${lv}`;
-    const s=document.createElement('small'); s.textContent=`단어 ${n}개`;
-    b.append(t,s);
+    const s=document.createElement('small'); s.textContent= n? `단어 ${n}개` : '단어 없음';
+    b.append(t,s); if(!n) b.disabled=true;
     b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
     box.append(b);
   });
