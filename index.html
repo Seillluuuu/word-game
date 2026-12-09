@@ -39,6 +39,8 @@ button{font:inherit;cursor:pointer;border:0}
 .lv{background:var(--bg);border-radius:18px;padding:14px 10px;text-align:center;box-shadow:0 4px 0 var(--line);transition:transform .1s}
 .lv:disabled{opacity:.45}
 .days{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+.seg.months{flex-wrap:nowrap;overflow-x:auto;margin-bottom:14px;padding-bottom:4px}
+.seg.months button{flex:0 0 auto;min-height:44px}
 .days .lv b{font-size:21px}
 .lv b{overflow-wrap:anywhere}
 .lv b{display:block;font-size:24px;font-weight:400}
@@ -69,6 +71,7 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="grid" id="levels"></div>
     </div>
     <div class="panel" id="dayPanel" style="display:none">
+      <div class="seg months" id="months"></div>
       <div class="grid days" id="days"></div>
     </div>
     <div class="panel">
@@ -344,28 +347,68 @@ function setWords(w){
   });
 }
 
-// ---- 날짜 선택 (시트 순서대로 오래된 날짜부터, 마지막에 "전체") ----
+// ---- 날짜 선택: 월 버튼 → 그 달 날짜 버튼 (시트 순서 = 오래된 순) ----
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function parseDay(d){
+  let m=(d||'').match(/^(\d{4})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/);
+  if(m) return {y:+m[1],m:+m[2],d:+m[3]};
+  m=(d||'').match(/^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/) || (d||'').match(/^(\d{1,2})\s*월\s*(\d{1,2})\s*일?$/);
+  if(m) return {y:null,m:+m[1],d:+m[2]};
+  return null;
+}
+// 연도가 안 적힌 날짜는 시트 순서로 추정: 맨 아래(최근)를 올해로 보고, 위로 가다 월이 커지면 한 해 전
+function withYears(days){
+  const now=new Date(), out=days.map(d=>({raw:d,p:parseDay(d)}));
+  let y=null, nextM=null;
+  for(let i=out.length-1;i>=0;i--){
+    const p=out[i].p; if(!p) continue;
+    if(p.y){ y=p.y; }
+    else if(y===null){ // 맨 아래 날짜: 오늘과 가장 가까운 해로
+      const Y=now.getFullYear(); p.y=[Y-1,Y,Y+1].sort((a,b)=>Math.abs(new Date(a,p.m-1,p.d)-now)-Math.abs(new Date(b,p.m-1,p.d)-now))[0]; }
+    else { if(nextM!==null && p.m>nextM) y--; p.y=y; }
+    y=p.y; nextM=p.m;
+  }
+  return out;
+}
 function dayLabel(d){
-  if(!d) return '날짜 없음';
-  let m=d.match(/^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/) || d.match(/^\d{4}\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/);
-  return m ? `${+m[1]}월 ${+m[2]}일` : d;
+  if(d==='*') return 'All';
+  if(!d) return 'No date';
+  const p=parseDay(d); return p ? `${MON[p.m-1]} ${p.d}` : d;
 }
 function showDays(){
   const list=state.words.filter(x=>x.lv===state.level);
   const days=[]; list.forEach(x=>{ if(!days.includes(x.day)) days.push(x.day) });
+  const items = (days.length>1 || days[0]) ? withYears(days) : [];
+  // 월별로 묶기 (날짜 형식이 아니면 '기타' 그룹)
+  const groups=[];
+  items.forEach(it=>{
+    const key = it.p ? `${it.p.y}-${it.p.m}` : 'etc';
+    const label = it.p ? `${MON[it.p.m-1]} ${it.p.y}` : 'Other';
+    let g=groups.find(g=>g.key===key); if(!g){ g={key,label,days:[]}; groups.push(g); }
+    g.days.push(it.raw);
+  });
+  if(!groups.length) groups.push({key:'all',label:'All',days:['*']});
+  const mbox=$('months'); mbox.innerHTML='';
+  groups.forEach((g,i)=>{
+    const b=document.createElement('button'); b.textContent=g.label;
+    b.onclick=()=>{ [...mbox.children].forEach(c=>c.classList.toggle('sel',c===b)); drawDays(g.days); try{ b.scrollIntoView({block:'nearest',inline:'nearest'}) }catch(e){} };
+    mbox.append(b);
+    if(i===groups.length-1) b.click(); // 기본: 가장 최근 달
+  });
+  mbox.style.display = groups.length>1 || groups[0].key!=='all' ? '' : 'none';
+  $('dayPanel').style.display='';
+  try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
+}
+function drawDays(days){
   const box=$('days'); box.innerHTML='';
-  const opts = days.length>1 || days[0] ? days.map(d=>[d,dayLabel(d),list.filter(x=>x.day===d).length]) : [];
-  if(!opts.length) opts.push(['*','전체',list.length]); // 날짜가 하나도 없을 때만
-  opts.forEach(([v,label,n],i)=>{
+  days.forEach((v,i)=>{
     const b=document.createElement('button'); b.className='lv';
-    const t=document.createElement('b'); t.textContent=label;
+    const t=document.createElement('b'); t.textContent=dayLabel(v);
     b.append(t);
     b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
     box.append(b);
-    if(i===opts.length-1) b.click(); // 기본 선택: 가장 최근 날짜
+    if(i===days.length-1) b.click(); // 기본: 그 달의 가장 최근 날짜
   });
-  $('dayPanel').style.display='';
-  try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
 }
 
 // ---- 선택 버튼 ----
@@ -387,7 +430,7 @@ function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',
 
 function begin(list){
   state.queue=list; state.i=0; state.wrong=[]; state.right=0;
-  $('lvName').textContent = (isNaN(state.level)? state.level : `레벨 ${state.level}`) + (state.day && state.day!=='*' ? ' · '+dayLabel(state.day) : state.day==='*' ? ' · 전체' : '');
+  $('lvName').textContent = (isNaN(state.level)? state.level : `레벨 ${state.level}`) + (state.day ? ' · '+dayLabel(state.day) : '');
   show('play'); ask();
 }
 $('start').onclick=()=>{
