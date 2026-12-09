@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""You Will English 일일 점검 스크립트.
+
+사용법:
+  python3 check.py grid2json <구글시트 get_spreadsheet 결과.json> <출력 snapshot.json>
+  python3 check.py run --old snapshot.json --new new.json --html <word-game/index.html> [--out report.json]
+
+grid 결과는 get_spreadsheet(includeGridData=true,
+  fields=["sheets.properties.title","sheets.data.rowData.values.formattedValue"]) 의 출력.
+"""
+import json, re, sys, argparse, datetime, urllib.parse
+from collections import Counter
+
+HANGUL = re.compile(r'[가-힣]')
+LATIN = re.compile(r'[A-Za-z]')
+
+# ---------- 공통 ----------
+def grid2json(src, dst):
+    raw = json.load(open(src, encoding='utf-8'))
+    if isinstance(raw, list):  # MCP 결과가 [{"type":"text","text":"..."}] 형태로 저장된 경우
+        raw = json.loads(raw[0]['text'])
+    if 'content' in raw: raw = raw['content']
+    tabs = {}
+    for sh in raw['sheets']:
+        title = sh['properties']['title']
+        rows = []
+        for rd in (sh.get('data') or [{}])[0].get('rowData', []) or []:
+            rows.append([(v.get('formattedValue') or '') for v in rd.get('values', []) or []])
+        while rows and not any(c.strip() for c in rows[-1]): rows.pop()
+        tabs[title] = rows
+    json.dump({'tabs': tabs}, open(dst, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print(f'saved {dst}: {len(tabs)} tabs')
+
+def class_list(tabs):
+    rows = tabs.get('반목록') or []
+    if not rows or (rows[0][0] if rows[0] else '').strip() != '반명': return None
+    return [r[0].strip() for r in rows[1:] if r and r[0].strip()]
+
+def words_of(rows):
+    """게임(index.html toWords)과 같은 규칙으로 단어 목록 생성."""
+    if not rows: return [], {}
+    h = [c.strip().lower() for c in rows[0]]
+    def find(keys):
+        for i, x in enumerate(h):
+            if any(k in x for k in keys): return i
+        return -1
+    iD, iK, iE = find(['날짜','date']), find(['한글','뜻','korean','한국어']), find(['영어','english','정답','단어'])
+    cols = {'date': iD, 'ko': iK, 'en': iE}
+    out, last = [], ''
+    for n, r in enumerate(rows[1:], start=2):
+        g = lambda i: (r[i] if 0 <= i < len(r) else '').strip()
+        if iD >= 0 and g(iD): last = g(iD)
+        ko = [s.strip() for s in g(iK).split('/') if s.strip()] if iK >= 0 else []
+        en = [s.strip() for s in g(iE).split('/') if s.strip()] if iE >= 0 else []
+        out.append({'row': n, 'day': last, 'ko': ko, 'en': en, 'rawdate': g(iD) if iD >= 0 else ''})
+    return out, cols
+
+def parse_day(d):
+    m = re.match(r'^(\d{4})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{1,2})\.?$', d or '')
+    if m: return (int(m[1]), int(m[2]), int(m[3]))
+    m = re.match(r'^(\d{1,2})\s*[/.\-]\s*(\d{1,2})\.?$', d or '') or re.match(r'^(\d{1,2})\s*월\s*(\d{1,2})\s*일?$', d or '')
+    if m: return (None, int(m[1]), int(m[2]))
+    return None
+
+MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+def day_label(d):
+    p = parse_day(d)
+    return f'{MON[p[1]-1]} {p[2]}' if p else (d or 'No date')
+
+# ---------- 변경 사항 ----------
+def diff(old, new):
+    lines = []
+    ot, nt = old.get('tabs', {}), new.get('tabs', {})
+    oc, nc = class_list(ot) or [], class_list(nt) or []
+    for c in nc:
+        if c not in oc: lines.append(f'[반 추가] {c}')
+    for c in oc:
+        if c not in nc: lines.append(f'[반 삭제] {c}')
+    if oc != nc and set(oc) == set(nc): lines.append('[반 순서 변경] ' + ' → '.join(nc))
+    for t in sorted(set(nt) - set(ot)): lines.append(f'[탭 추가] {t}')
+    for t in sorted(set(ot) - set(nt)): lines.append(f'[탭 삭제] {t}')
+    for t in nc:
+        if t not in nt: continue
+        ow = Counter((w['day'], '/'.join(w['ko']), '/'.join(w['en'])) for w in words_of(ot.get(t, []))[0] if w['ko'] or w['en'])
+        nw = Counter((w['day'], '/'.join(w['ko']), '/'.join(w['en'])) for w in words_of(nt.get(t, []))[0] if w['ko'] or w['en'])
+        add, rem = nw - ow, ow - nw
+        if not add and not rem: continue
+        byday = {}
+        for (d, k, e), n in add.items(): byday.setdefault(d, [[], []])[0].append(f'{k}={e}')
+        for (d, k, e), n in rem.items(): byday.setdefault(d, [[], []])[1].append(f'{k}={e}')
+        for d, (a, r) in byday.items():
+            if a: lines.append(f'[{t}] {day_label(d)} 추가 {len(a)}개: ' + ', '.join(a))
+            if r: lines.append(f'[{t}] {day_label(d)} 삭제/수정 전 {len(r)}개: ' + ', '.join(r))
+    return lines
+
+# ---------- 검증 1: 시트 데이터 규칙 ----------
+def check_data(new):
+    errs, warns = [], []
+    tabs = new['tabs']
+    classes = class_list(tabs)
+    if classes is None:
+        errs.append("'반목록' 탭이 없거나 A1이 '반명'이 아님 → 반 버튼이 안 나옴"); return errs, warns, []
+    dup = [c for c, n in Counter(classes).items() if n > 1]
+    if dup: warns.append(f'반목록에 같은 반 이름 중복: {dup}')
+    lower = {t.strip().lower(): t for t in tabs}
+    for c in classes:
+        if c not in tabs:
+            near = lower.get(c.strip().lower())
+            errs.append(f"반목록의 '{c}'와 똑같은 이름의 탭이 없음" + (f" (비슷한 탭: '{near}' → 대소문자/띄어쓰기 맞추기)" if near else '') + ' → 이 반은 "단어 없음"')
+    for t in tabs:
+        if t != '반목록' and t not in classes: warns.append(f"탭 '{t}'가 반목록에 없음 → 게임에 안 나옴")
+    for c in classes:
+        rows = tabs.get(c)
+        if rows is None: continue
+        ws, cols = words_of(rows)
+        if cols.get('ko', -1) < 0 or cols.get('en', -1) < 0:
+            errs.append(f"[{c}] 1행에 '한글', '영어' 헤더가 없음 → 열 위치가 어긋날 수 있음"); continue
+        if cols.get('date', -1) < 0: warns.append(f"[{c}] '날짜' 헤더 없음 → 날짜 선택 불가")
+        real = [w for w in ws if w['ko'] or w['en']]
+        if not real: warns.append(f'[{c}] 단어가 하나도 없음 → 버튼 비활성')
+        for w in real:
+            if not w['ko'] or not w['en']:
+                errs.append(f"[{c}] {w['row']}행: {'한글' if not w['ko'] else '영어'} 칸이 비어서 게임에서 빠짐")
+            if any(HANGUL.search(e) for e in w['en']): warns.append(f"[{c}] {w['row']}행: 영어 칸에 한글이 있음 ({'/'.join(w['en'])}) → 칸이 바뀐 것 같음")
+            if any(LATIN.search(k) and not HANGUL.search(k) for k in w['ko']): warns.append(f"[{c}] {w['row']}행: 한글 칸이 영어로만 돼 있음 ({'/'.join(w['ko'])})")
+            if not w['day'] and cols.get('date', -1) >= 0: warns.append(f"[{c}] {w['row']}행: 위쪽에 날짜가 없어 'No date'로 묶임")
+            for e in w['en']:
+                if not HANGUL.search(e) and re.search(r'[^A-Za-z \-\'’.!?]', e): warns.append(f"[{c}] {w['row']}행: 영어 정답에 특수문자/숫자 포함 '{e}' → 카드 모드/입력이 어려울 수 있음")
+        # 날짜 형식/순서
+        days = []
+        for w in real:
+            if w['day'] and w['day'] not in days: days.append(w['day'])
+        styles = set()
+        for d in days:
+            p = parse_day(d)
+            if not p: warns.append(f"[{c}] 날짜 '{d}' 형식을 못 읽음 → 'Other' 그룹에 원문 그대로 표시")
+            if re.match(r'^\d{4}\.\s\d{1,2}\.\s\d{1,2}$', d): styles.add('auto-date')
+            elif p: styles.add('text')
+        if 'auto-date' in styles and 'text' in styles:
+            errs.append(f"[{c}] 날짜 칸에 구글이 자동 변환한 날짜(예: 2026. 12. 9)와 텍스트 날짜(12/9)가 섞임 → 일부 날짜 단어가 게임에서 사라질 위험. 날짜 칸 서식을 '일반 텍스트'로")
+        prev = None
+        for d in days:
+            p = parse_day(d)
+            if p and prev and p[0] is None and prev[0] is None and p[1] == prev[1] and p[2] < prev[2]:
+                warns.append(f"[{c}] 날짜 순서가 거꾸로: {day_label(d)}가 더 늦은 날짜 아래에 있음 → 버튼 순서가 섞임")
+            if p and prev and p[1] < prev[1] and not (prev[1] >= 11 and p[1] <= 2):
+                warns.append(f"[{c}] {day_label(d)}가 {MON[prev[1]-1]} 뒤에 있음 → 해가 바뀐 걸로 계산됨. 의도가 아니면 순서 확인")
+            prev = p or prev
+        seen = Counter((w['day'], tuple(w['ko'])) for w in real)
+        for (d, k), n in seen.items():
+            if n > 1: warns.append(f"[{c}] {day_label(d)}에 '{'/'.join(k)}' 중복 {n}번")
+        prompts = Counter('/'.join(w['ko']) for w in real)
+    return errs, warns, classes
+
+# ---------- 검증 2~3: 실제 게임 화면에서 테스트 ----------
+def gviz_body(rows):
+    if not rows: rows = [[]]
+    width = max(len(r) for r in rows) if rows else 0
+    pad = lambda r: r + [''] * (width - len(r))
+    return {'status': 'ok', 'table': {'cols': [{'label': c} for c in pad(rows[0])],
+            'rows': [{'c': [({'v': v} if v != '' else None) for v in pad(r)]} for r in rows[1:]]}}
+
+def ui_tests(new, html, classes, focus):
+    from playwright.sync_api import sync_playwright
+    tabs = new['tabs']
+    results = {'round2': [], 'round3': []}
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(viewport={'width': 390, 'height': 900})
+        errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        def handler(route):
+            u = route.request.url; q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+            cb = u.split('responseHandler:')[1].split('&')[0]
+            sh = q.get('sheet', [''])[0]
+            if sh and sh not in tabs:
+                body = {'status': 'error', 'errors': [{'detailed_message': 'Invalid sheet'}]}
+            else:
+                body = gviz_body(tabs.get(sh) if sh else tabs.get('반목록'))
+            route.fulfill(status=200, content_type='application/javascript', body=f'{cb}({json.dumps(body, ensure_ascii=False)});')
+        pg.route('https://docs.google.com/**', handler)
+        pg.route('https://fonts.**', lambda r: r.abort())
+        pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(500)
+        R2 = results['round2']
+        status_vis = pg.is_visible('#status')
+        R2.append(('ok' if not status_vis else 'ERROR') + ': 시트 연결 ' + ('성공(상태문구 숨김)' if not status_vis else '실패 → ' + pg.inner_text('#status')))
+        btns = pg.locator('#levels .lv')
+        names = [btns.nth(i).inner_text().strip() for i in range(btns.count())]
+        R2.append(('ok' if names == classes else 'ERROR') + f': 반 버튼 {len(names)}개' + ('' if names == classes else f' (기대 {classes})'))
+        for ci, c in enumerate(classes):
+            ws = [w for w in words_of(tabs.get(c, []))[0] if w['ko'] and w['en']]
+            disabled = btns.nth(ci).is_disabled()
+            if not ws:
+                R2.append(('ok' if disabled else 'ERROR') + f': [{c}] 단어 없음 → 버튼 비활성' + ('' if disabled else ' 아님')); continue
+            btns.nth(ci).click(); pg.wait_for_timeout(200)
+            exp_days = []
+            for w in ws:
+                if w['day'] not in exp_days: exp_days.append(w['day'])
+            mb = pg.locator('#months button'); total = 0; got_labels = []
+            for mi in range(mb.count()):
+                mb.nth(mi).click(); pg.wait_for_timeout(50)
+                db = pg.locator('#days .lv'); total += db.count()
+                got_labels += [db.nth(k).inner_text().strip() for k in range(db.count())]
+            exp_labels = [day_label(d) for d in exp_days] if any(exp_days) else ['All']
+            okd = got_labels == exp_labels
+            R2.append(('ok' if okd else 'ERROR') + f': [{c}] 날짜 버튼 {", ".join(got_labels)}' + ('' if okd else f' (기대 {", ".join(exp_labels)})'))
+        # 3라운드: 변경된 날짜(없으면 각 반 최신 날짜)를 실제로 끝까지 풀어보기
+        R3 = results['round3']
+        for c, day, depth in focus:
+            ci = classes.index(c)
+            ws = [w for w in words_of(tabs.get(c, []))[0] if w['ko'] and w['en'] and (w['day'] == day)]
+            if not ws: continue
+            combos = [('ko2en','type'),('ko2en','tile'),('en2ko','type'),('en2ko','tile')] if depth == 'full' else [('ko2en','type')]
+            for direction, mode in combos:
+                if True:
+                    pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(300)
+                    pg.locator('#levels .lv').nth(ci).click()
+                    lbl = day_label(day) if day else 'All'
+                    found = False
+                    mb = pg.locator('#months button')
+                    for mi in range(mb.count()):
+                        mb.nth(mi).click(); pg.wait_for_timeout(50)
+                        cand = pg.locator('#days .lv', has_text=lbl)
+                        for k in range(cand.count()):
+                            if cand.nth(k).inner_text().strip() == lbl: cand.nth(k).click(); found = True; break
+                        if found: break
+                    if not found: R3.append(f'ERROR: [{c}] {lbl} 버튼을 못 찾음'); break
+                    pg.click('#dirs button >> nth=' + ('0' if direction == 'ko2en' else '1'))
+                    pg.click('#modes button >> nth=' + ('0' if mode == 'type' else '1'))
+                    pg.click('#start'); pg.wait_for_timeout(100)
+                    amap = {}
+                    for w in ws:
+                        q = ', '.join(w['ko'] if direction == 'ko2en' else w['en'])
+                        amap.setdefault(q, []).append(w['en'] if direction == 'ko2en' else w['ko'])
+                    fails = []
+                    for _ in range(len(ws)):
+                        q = pg.inner_text('#ko').strip()
+                        cands = amap.get(q)
+                        if not cands: fails.append(f'문제 "{q}"를 시트에서 못 찾음'); break
+                        ans = cands[0][0]
+                        if mode == 'type':
+                            pg.fill('#inp', ans); pg.press('#inp', 'Enter')
+                        else:
+                            target = re.sub(r'[.!?\'’]', '', ans.lower()).replace(' ', '')
+                            for ch in target:
+                                t = pg.locator('#tiles .tile:not([disabled])', has_text=ch)
+                                hit = None
+                                for k in range(t.count()):
+                                    if t.nth(k).inner_text() == ch: hit = t.nth(k); break
+                                if hit is None: fails.append(f'"{q}" 카드에 글자 "{ch}" 없음'); break
+                                hit.click()
+                        pg.wait_for_timeout(30)
+                        fb = pg.inner_text('#fb')
+                        if 'Perfect' not in fb: fails.append(f'"{q}" 정답 "{ans}" 입력했는데 "{fb.splitlines()[0] if fb else "반응 없음"}"'); break
+                        pg.keyboard.press('Enter'); pg.wait_for_timeout(30)
+                    if not fails:
+                        st = pg.inner_text('#scoreT') if pg.is_visible('#scoreT') else ''
+                        if 'All correct' not in st: fails.append(f'결과 화면 문구 이상: "{st}"')
+                    tag = {'ko2en': 'Korean→English', 'en2ko': 'English→Korean'}[direction] + ' / ' + {'type': 'Keyboard', 'tile': 'Card'}[mode]
+                    R3.append(('ok' if not fails else 'ERROR') + f': [{c}] {lbl} {len(ws)}문제 {tag}' + ('' if not fails else ' → ' + '; '.join(fails)))
+        if errs: results['round2'].append('ERROR: 자바스크립트 오류 ' + '; '.join(errs[:3]))
+        b.close()
+    return results
+
+def main():
+    ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd')
+    g = sub.add_parser('grid2json'); g.add_argument('src'); g.add_argument('dst')
+    r = sub.add_parser('run'); r.add_argument('--old'); r.add_argument('--new', required=True); r.add_argument('--html', required=True); r.add_argument('--out')
+    a = ap.parse_args()
+    if a.cmd == 'grid2json': return grid2json(a.src, a.dst)
+    new = json.load(open(a.new, encoding='utf-8'))
+    old = json.load(open(a.old, encoding='utf-8')) if a.old else {'tabs': {}}
+    changes = diff(old, new)
+    e1, w1, classes = check_data(new)
+    # 테스트 대상: 변경된 (반, 날짜). 없으면 각 반의 최신 날짜
+    focus = []
+    ot = old.get('tabs', {})
+    for c in classes or []:
+        if c not in new['tabs']: continue
+        nw = [w for w in words_of(new['tabs'][c])[0] if w['ko'] and w['en']]
+        ow = Counter((w['day'], tuple(w['ko']), tuple(w['en'])) for w in words_of(ot.get(c, []))[0] if w['ko'] and w['en'])
+        changed_days = []
+        for w in nw:
+            key = (w['day'], tuple(w['ko']), tuple(w['en']))
+            if ow[key] > 0: ow[key] -= 1
+            elif w['day'] not in changed_days: changed_days.append(w['day'])
+        focus += [(c, d, 'full') for d in changed_days]
+    if not focus:  # 변경이 없으면 각 반 최신 날짜를 한 가지 방식으로만 빠르게 확인
+        for c in classes or []:
+            nw = [w for w in words_of(new['tabs'].get(c, []))[0] if w['ko'] and w['en']]
+            if nw: focus.append((c, nw[-1]['day'], 'quick'))
+    ui = ui_tests(new, a.html, classes or [], focus) if classes else {'round2': ['ERROR: 반목록 문제로 화면 테스트 생략'], 'round3': []}
+    rep = {'changes': changes, 'round1_errors': e1, 'round1_warnings': w1, 'round2': ui['round2'], 'round3': ui['round3']}
+    out = json.dumps(rep, ensure_ascii=False, indent=1)
+    if a.out: open(a.out, 'w', encoding='utf-8').write(out)
+    print(out)
+
+if __name__ == '__main__': main()
