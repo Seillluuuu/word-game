@@ -61,7 +61,7 @@ button{font:inherit;cursor:pointer;border:0}
 <div class="wrap">
   <div class="top">
     <h1><img src="logo.png" alt="You Will English" class="logo"></h1>
-    <div class="status" id="status">단어 불러오는 중…</div>
+    <div class="status" id="status">Loading…</div>
   </div>
 
   <!-- 시작 화면 -->
@@ -124,8 +124,8 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="hint" id="hint"></div>
     </div>
     <div id="typeArea" class="ans">
-      <input id="inp" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영어로 써요" enterkeyhint="done">
-      <button class="big" id="check">확인</button>
+      <input id="inp" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type in English" enterkeyhint="done">
+      <button class="big" id="check">Check</button>
     </div>
     <div id="tileArea" style="display:none;flex-direction:column;gap:14px">
       <div class="slots" id="slots"></div>
@@ -133,12 +133,12 @@ button{font:inherit;cursor:pointer;border:0}
     </div>
     <div class="fb" id="fb"></div>
     <div class="tools">
-      <button class="ghost" id="hintBtn">힌트</button>
-      <button class="ghost" id="backBtn" style="display:none">한 글자 지우기</button>
-      <button class="ghost" id="sayBtn" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>발음 듣기</button>
-      <button class="big" id="next" style="display:none;font-size:20px;padding:0 26px;min-height:52px">다음</button>
+      <button class="ghost" id="hintBtn">Hint</button>
+      <button class="ghost" id="backBtn" style="display:none">Undo</button>
+      <button class="ghost" id="sayBtn" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Listen</button>
+      <button class="big" id="next" style="display:none;font-size:20px;padding:0 26px;min-height:52px">Next</button>
     </div>
-    <button class="ghost" id="quit" style="align-self:center;color:var(--soft)">그만하기</button>
+    <button class="ghost" id="quit" style="align-self:center;color:var(--soft)">Quit</button>
   </section>
 
   <!-- 결과 화면 -->
@@ -159,12 +159,12 @@ button{font:inherit;cursor:pointer;border:0}
       <div style="color:var(--soft)" id="scoreT"></div>
     </div>
     <div class="panel" id="wrongPanel">
-      <p class="label">다시 볼 단어</p>
+      <p class="label">Review these words</p>
       <ul class="wl" id="wrongList"></ul>
     </div>
     <div class="row">
-      <button class="big" id="retryWrong" style="background:var(--sky);box-shadow:0 6px 0 #1f5fc4">틀린 것만 다시</button>
-      <button class="big" id="home2">처음으로</button>
+      <button class="big" id="retryWrong" style="background:var(--sky);box-shadow:0 6px 0 #1f5fc4">Retry wrong words</button>
+      <button class="big" id="home2">Home</button>
     </div>
   </section>
 </div>
@@ -322,7 +322,7 @@ async function load(){
         w = toWords(parseCSV(txt));
       }
       if(!w.length) throw new Error('읽을 단어가 없어요');
-      setWords(w); st.textContent = `시트 연결됨 · 단어 ${w.length}개`; return;
+      setWords(w); st.textContent = ''; st.style.display='none'; return;
     }catch(e){
       st.textContent = `시트 연결 실패 (${e.message}) · 예시 단어로 실행 중`; st.classList.add('warn');
     }
@@ -340,7 +340,7 @@ function setWords(w){
   seen.forEach(lv=>{
     const b=document.createElement('button'); b.className='lv';
     const n=w.filter(x=>x.lv===lv).length;
-    const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `레벨 ${lv}`;
+    const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `Level ${lv}`;
     b.append(t); if(!n) b.disabled=true;
     b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showDays(); };
     box.append(b);
@@ -430,7 +430,7 @@ function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',
 
 function begin(list){
   state.queue=list; state.i=0; state.wrong=[]; state.right=0;
-  $('lvName').textContent = (isNaN(state.level)? state.level : `레벨 ${state.level}`) + (state.day ? ' · '+dayLabel(state.day) : '');
+  $('lvName').textContent = (isNaN(state.level)? state.level : `Level ${state.level}`) + (state.day ? ' · '+dayLabel(state.day) : '');
   show('play'); ask();
 }
 $('start').onclick=()=>{
@@ -450,7 +450,7 @@ function ask(){
   $('typeArea').style.display = tile?'none':'flex';
   $('tileArea').style.display = tile?'flex':'none';
   $('backBtn').style.display = tile?'':'none';
-  const inp=$('inp'); inp.lang= ko2en()?'en':'ko'; inp.placeholder= ko2en()?'영어로 써요':'한글로 써요';
+  const inp=$('inp'); inp.lang= ko2en()?'en':'ko'; inp.placeholder= ko2en()?'Type in English':'Type in Korean';
   if(tile) buildTiles(w); else { const i=inp; i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
 }
 
@@ -488,15 +488,15 @@ function judge(val){
   const fb=$('fb');
   if(ok){
     state.answered=true; state.right++;
-    fb.className='fb ok'; fb.textContent= state.tries? '맞았어요!' : '정답! 최고예요!';
+    fb.className='fb ok'; fb.textContent= state.tries? 'Correct!' : 'Perfect!';
     finish(w);
   } else if(state.tries===0){
-    state.tries=1; fb.className='fb no'; fb.textContent='아쉬워요, 한 번 더!';
+    state.tries=1; fb.className='fb no'; fb.textContent='Try again!';
     const q=$('qbox'); q.classList.remove('shake'); void q.offsetWidth; q.classList.add('shake');
     if(state.mode==='tile') resetTiles(); else { $('inp').select(); }
   } else {
     state.answered=true; state.wrong.push(w);
-    fb.className='fb no'; fb.textContent='정답은';
+    fb.className='fb no'; fb.textContent='The answer is';
     finish(w);
   }
 }
@@ -534,7 +534,7 @@ function result(){
   show('done');
   const n=state.queue.length, r=state.right, p=r/n;
   $('scoreN').textContent=`${r} / ${n}`;
-  $('scoreT').textContent= p===1?'다 맞았어요! 대단해요!' : p>=.7?'아주 잘했어요!' : p>=.4?'좋아요, 조금만 더!' : '다시 해보면 더 잘할 수 있어요!';
+  $('scoreT').textContent= p===1?'All correct! Amazing!' : p>=.7?'Great job!' : p>=.4?'Good! Almost there!' : 'Try again, you can do it!';
   const star=on=>`<svg viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z" fill="${on?'#ffd23f':'#d9e3f5'}" stroke="${on?'#d9ab00':'#c5d0e6'}" stroke-width="1.2"/></svg>`;
   const k = p===1?3 : p>=.7?2 : p>=.4?1 : 0;
   $('stars').innerHTML=[0,1,2].map(i=>star(i<k)).join('');
