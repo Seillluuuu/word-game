@@ -62,7 +62,7 @@ button{font:inherit;cursor:pointer;border:0}
   <!-- 시작 화면 -->
   <section class="screen on" id="home">
     <div class="panel">
-      <p class="label">우리 반을 골라요</p>
+      <p class="label">Choose your class</p>
       <div class="grid" id="levels"></div>
     </div>
     <div class="panel" id="dayPanel" style="display:none">
@@ -70,21 +70,15 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="grid days" id="days"></div>
     </div>
     <div class="panel">
-      <p class="label">어떤 문제?</p>
+      <p class="label">Step 1</p>
       <div class="seg" id="dirs">
         <button data-v="ko2en" class="sel">한글 → 영어</button>
         <button data-v="en2ko">영어 → 한글</button>
       </div>
-      <p class="label" style="margin-top:16px">어떻게 풀까요?</p>
+      <p class="label" style="margin-top:16px">Step 2</p>
       <div class="seg" id="modes">
         <button data-v="type" class="sel">키보드로 쓰기</button>
         <button data-v="tile">글자 카드 누르기</button>
-      </div>
-      <p class="label" style="margin-top:16px">몇 문제?</p>
-      <div class="seg" id="counts">
-        <button data-v="10" class="sel">10문제</button>
-        <button data-v="20">20문제</button>
-        <button data-v="0">전부</button>
       </div>
     </div>
     <button class="big" id="start" disabled>시작!</button>
@@ -224,7 +218,7 @@ const SAMPLE = `레벨,한글,영어
 6,정부,government`;
 
 const $ = id => document.getElementById(id);
-const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:10, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
+const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:0, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
 
 // ---- 시트 주소 → CSV 주소 ----
 function toCsvUrl(u){
@@ -342,8 +336,7 @@ function setWords(w){
     const b=document.createElement('button'); b.className='lv';
     const n=w.filter(x=>x.lv===lv).length;
     const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `레벨 ${lv}`;
-    const s=document.createElement('small'); s.textContent= n? `단어 ${n}개` : '단어 없음';
-    b.append(t,s); if(!n) b.disabled=true;
+    b.append(t); if(!n) b.disabled=true;
     b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showDays(); };
     box.append(b);
   });
@@ -383,7 +376,7 @@ function seg(id,key,conv){
 seg('modes','mode',v=>v); seg('dirs','dir',v=>v);
 const ko2en = () => state.dir==='ko2en';
 const ansOf = w => ko2en()? w.en : w.ko;
-const askOf = w => (ko2en()? w.ko : w.en).join(', '); seg('counts','count',v=>+v);
+const askOf = w => (ko2en()? w.ko : w.en).join(', ');
 
 const shuffle = a => { a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]} return a };
 const norm = s => s.toLowerCase().replace(/[.!?'’]/g,'').replace(/\s+/g,' ').trim();
