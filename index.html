@@ -36,6 +36,8 @@ button{font:inherit;cursor:pointer;border:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .lv{background:var(--bg);border-radius:18px;padding:14px 10px;text-align:center;box-shadow:0 4px 0 var(--line);transition:transform .1s}
 .lv:disabled{opacity:.45}
+.days{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+.days .lv b{font-size:21px}
 .lv b{overflow-wrap:anywhere}
 .lv b{display:block;font-size:24px;font-weight:400}
 .lv small{color:var(--soft);font-size:13px}
@@ -62,6 +64,10 @@ button{font:inherit;cursor:pointer;border:0}
     <div class="panel">
       <p class="label">우리 반을 골라요</p>
       <div class="grid" id="levels"></div>
+    </div>
+    <div class="panel" id="dayPanel" style="display:none">
+      <p class="label">언제 배운 단어?</p>
+      <div class="grid days" id="days"></div>
     </div>
     <div class="panel">
       <p class="label">어떤 문제?</p>
@@ -249,14 +255,19 @@ function toWords(rows){
   if(!rows.length) return [];
   const h = rows[0].map(s=>s.trim().toLowerCase());
   const find = keys => h.findIndex(x=>keys.some(k=>x.includes(k)));
-  let iL=find(['레벨','단계','level']), iK=find(['한글','뜻','korean','한국어']), iE=find(['영어','english','정답','단어']);
+  let iL=find(['레벨','단계','level']), iD=find(['날짜','date']), iK=find(['한글','뜻','korean','한국어']), iE=find(['영어','english','정답','단어']);
   let body = rows.slice(1);
   if(iK<0 || iE<0){ iL=0; iK=1; iE=2; body=rows; } // 헤더 없으면 A=레벨, B=한글, C=영어
-  return body.map(r=>({
+  let lastDay='';
+  return body.map(r=>{
+    // 날짜 칸이 비어 있으면 바로 위 날짜를 그대로 씀
+    if(iD>=0){ const d=(r[iD]||'').trim(); if(d) lastDay=d; }
+    return {
+    day: lastDay,
     lv:(iL>=0 ? (r[iL]||'') : '').trim() || '1',
     ko:(r[iK]||'').split('/').map(s=>s.trim()).filter(Boolean),
     en:(r[iE]||'').split('/').map(s=>s.trim()).filter(Boolean)
-  })).filter(w=>w.ko.length && w.en.length);
+  }}).filter(w=>w.ko.length && w.en.length);
 }
 
 // 스크립트 태그로 시트 읽기 (파일로 열어도 동작, CORS 영향 없음)
@@ -333,9 +344,35 @@ function setWords(w){
     const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `레벨 ${lv}`;
     const s=document.createElement('small'); s.textContent= n? `단어 ${n}개` : '단어 없음';
     b.append(t,s); if(!n) b.disabled=true;
-    b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
+    b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showDays(); };
     box.append(b);
   });
+}
+
+// ---- 날짜 선택 (최근 날짜가 맨 앞, 마지막에 "전체") ----
+function dayLabel(d){
+  if(!d) return '날짜 없음';
+  let m=d.match(/^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/) || d.match(/^\d{4}\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/);
+  return m ? `${+m[1]}월 ${+m[2]}일` : d;
+}
+function showDays(){
+  const list=state.words.filter(x=>x.lv===state.level);
+  const days=[]; list.forEach(x=>{ if(!days.includes(x.day)) days.push(x.day) });
+  days.reverse(); // 시트 아래쪽 = 최근
+  const box=$('days'); box.innerHTML='';
+  const opts = days.length>1 || days[0] ? days.map(d=>[d,dayLabel(d),list.filter(x=>x.day===d).length]) : [];
+  opts.push(['*','전체',list.length]);
+  opts.forEach(([v,label,n],i)=>{
+    const b=document.createElement('button'); b.className='lv';
+    const t=document.createElement('b'); t.textContent=label;
+    const sm=document.createElement('small'); sm.textContent=`단어 ${n}개`;
+    b.append(t,sm);
+    b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
+    box.append(b);
+    if(i===0) b.click();
+  });
+  $('dayPanel').style.display='';
+  try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
 }
 
 // ---- 선택 버튼 ----
@@ -357,11 +394,11 @@ function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',
 
 function begin(list){
   state.queue=list; state.i=0; state.wrong=[]; state.right=0;
-  $('lvName').textContent = isNaN(state.level)? state.level : `레벨 ${state.level}`;
+  $('lvName').textContent = (isNaN(state.level)? state.level : `레벨 ${state.level}`) + (state.day && state.day!=='*' ? ' · '+dayLabel(state.day) : state.day==='*' ? ' · 전체' : '');
   show('play'); ask();
 }
 $('start').onclick=()=>{
-  let pool=shuffle(state.words.filter(w=>w.lv===state.level));
+  let pool=shuffle(state.words.filter(w=>w.lv===state.level && (state.day==='*' || w.day===state.day)));
   if(state.count) pool=pool.slice(0,state.count);
   begin(pool);
 };
