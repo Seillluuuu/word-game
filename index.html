@@ -357,8 +357,7 @@ function showDays(){
   opts.forEach(([v,label,n],i)=>{
     const b=document.createElement('button'); b.className='lv';
     const t=document.createElement('b'); t.textContent=label;
-    const sm=document.createElement('small'); sm.textContent=`단어 ${n}개`;
-    b.append(t,sm);
+    b.append(t);
     b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
     box.append(b);
     if(i===Math.max(0,opts.length-2)) b.click(); // 기본 선택: 가장 최근 날짜
