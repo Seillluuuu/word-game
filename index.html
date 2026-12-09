@@ -62,10 +62,15 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="grid" id="levels"></div>
     </div>
     <div class="panel">
-      <p class="label">어떻게 풀까요?</p>
+      <p class="label">어떤 문제?</p>
+      <div class="seg" id="dirs">
+        <button data-v="ko2en" class="sel">한글 보고 영어 쓰기</button>
+        <button data-v="en2ko">영어 보고 한글 쓰기</button>
+      </div>
+      <p class="label" style="margin-top:16px">어떻게 풀까요?</p>
       <div class="seg" id="modes">
         <button data-v="type" class="sel">키보드로 쓰기</button>
-        <button data-v="tile">알파벳 카드 누르기</button>
+        <button data-v="tile">글자 카드 누르기</button>
       </div>
       <p class="label" style="margin-top:16px">몇 문제?</p>
       <div class="seg" id="counts">
@@ -84,23 +89,24 @@ button{font:inherit;cursor:pointer;border:0}
   .meta{display:flex;justify-content:space-between;color:var(--soft);font-size:15px}
   .q{background:var(--sun);border-radius:28px;padding:34px 20px 28px;text-align:center;box-shadow:0 8px 0 #d9ab00;position:relative}
   .q .ko{font-size:clamp(40px,11vw,64px);line-height:1.1;overflow-wrap:anywhere}
+  .q .ko.en{font:800 clamp(38px,10vw,60px)/1.1 "Nunito","Jua",sans-serif}
   .q .hint{margin-top:14px;font:800 26px/1.2 "Nunito",sans-serif;letter-spacing:.25em;min-height:32px;color:var(--ink)}
   .q.shake{animation:shake .35s}
   @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
   .ans{display:flex;gap:10px}
-  .ans input{flex:1;min-height:64px;border:3px solid var(--line);border-radius:20px;padding:0 18px;font:800 28px "Nunito",sans-serif;color:var(--ink);background:var(--card);outline:none}
+  .ans input{flex:1;min-height:64px;border:3px solid var(--line);border-radius:20px;padding:0 18px;font:800 28px "Nunito","Jua",sans-serif;color:var(--ink);background:var(--card);outline:none}
   .ans input:focus{border-color:var(--sky)}
   .ans .big{padding:0 22px}
   .slots{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;min-height:60px}
-  .slot{width:44px;height:54px;border-radius:12px;background:var(--card);border-bottom:4px solid var(--line);display:grid;place-items:center;font:800 28px "Nunito",sans-serif}
+  .slot{width:44px;height:54px;border-radius:12px;background:var(--card);border-bottom:4px solid var(--line);display:grid;place-items:center;font:800 28px "Nunito","Jua",sans-serif}
   .tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-  .tile{width:54px;height:58px;border-radius:14px;background:var(--sky);color:#fff;font:800 28px "Nunito",sans-serif;box-shadow:0 4px 0 #1f5fc4}
+  .tile{width:54px;height:58px;border-radius:14px;background:var(--sky);color:#fff;font:800 28px "Nunito","Jua",sans-serif;box-shadow:0 4px 0 #1f5fc4}
   .tile:disabled{visibility:hidden}
   .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
   .tools svg{width:20px;height:20px;vertical-align:-4px;margin-right:4px}
   .fb{text-align:center;font-size:22px;min-height:34px}
   .fb.ok{color:#159a8c}.fb.no{color:var(--coral)}
-  .fb .en{font:800 30px "Nunito",sans-serif;color:var(--ink);display:block}
+  .fb .en{font:800 30px "Nunito","Jua",sans-serif;color:var(--ink);display:block}
   </style>
   <section class="screen" id="play">
     <div class="meta"><span id="lvName"></span><span id="pos"></span></div>
@@ -135,7 +141,7 @@ button{font:inherit;cursor:pointer;border:0}
   .stars svg{width:48px;height:48px}
   .wl{list-style:none;margin:0;padding:0}
   .wl li{display:flex;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:2px dashed var(--line);font-size:19px}
-  .wl li span:last-child{font:800 19px "Nunito",sans-serif;color:var(--coral);text-align:right}
+  .wl li span:last-child{font:800 19px "Nunito","Jua",sans-serif;color:var(--coral);text-align:right}
   .row{display:flex;gap:10px;flex-wrap:wrap}.row .big{flex:1;font-size:20px;padding:0 16px}
   </style>
   <section class="screen" id="done">
@@ -209,7 +215,7 @@ const SAMPLE = `레벨,한글,영어
 6,정부,government`;
 
 const $ = id => document.getElementById(id);
-const state = {words:[], levels:[], level:null, mode:'type', count:10, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
+const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:10, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
 
 // ---- 시트 주소 → CSV 주소 ----
 function toCsvUrl(u){
@@ -245,9 +251,9 @@ function toWords(rows){
   if(iK<0 || iE<0){ iL=0; iK=1; iE=2; body=rows; } // 헤더 없으면 A=레벨, B=한글, C=영어
   return body.map(r=>({
     lv:(iL>=0 ? (r[iL]||'') : '').trim() || '1',
-    ko:(r[iK]||'').trim(),
+    ko:(r[iK]||'').split('/').map(s=>s.trim()).filter(Boolean),
     en:(r[iE]||'').split('/').map(s=>s.trim()).filter(Boolean)
-  })).filter(w=>w.ko && w.en.length);
+  })).filter(w=>w.ko.length && w.en.length);
 }
 
 // 스크립트 태그로 시트 읽기 (파일로 열어도 동작, CORS 영향 없음)
@@ -322,7 +328,10 @@ function seg(id,key,conv){
   box.onclick=e=>{ const b=e.target.closest('button'); if(!b) return;
     [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); state[key]=conv(b.dataset.v); };
 }
-seg('modes','mode',v=>v); seg('counts','count',v=>+v);
+seg('modes','mode',v=>v); seg('dirs','dir',v=>v);
+const ko2en = () => state.dir==='ko2en';
+const ansOf = w => ko2en()? w.en : w.ko;
+const askOf = w => (ko2en()? w.ko : w.en).join(', '); seg('counts','count',v=>+v);
 
 const shuffle = a => { a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]} return a };
 const norm = s => s.toLowerCase().replace(/[.!?'’]/g,'').replace(/\s+/g,' ').trim();
@@ -344,20 +353,21 @@ $('start').onclick=()=>{
 function ask(){
   const w=state.queue[state.i];
   state.tries=0; state.hint=0; state.answered=false; state.built='';
-  $('ko').textContent=w.ko; $('hint').textContent=''; $('fb').textContent=''; $('fb').className='fb';
+  $('ko').textContent=askOf(w); $('ko').classList.toggle('en',!ko2en()); $('hint').textContent=''; $('fb').textContent=''; $('fb').className='fb';
   $('pos').textContent=`${state.i+1} / ${state.queue.length}`;
   $('prog').style.width = (state.i/state.queue.length*100)+'%';
-  $('next').style.display='none'; $('sayBtn').style.display='none'; $('hintBtn').style.display='';
+  $('next').style.display='none'; $('sayBtn').style.display= ko2en()?'none':''; $('hintBtn').style.display='';
   const tile = state.mode==='tile';
   $('typeArea').style.display = tile?'none':'flex';
   $('tileArea').style.display = tile?'flex':'none';
   $('backBtn').style.display = tile?'':'none';
-  if(tile) buildTiles(w); else { const i=$('inp'); i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
+  const inp=$('inp'); inp.lang= ko2en()?'en':'ko'; inp.placeholder= ko2en()?'영어로 써요':'한글로 써요';
+  if(tile) buildTiles(w); else { const i=inp; i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
 }
 
-// ---- 알파벳 카드 모드 (첫 번째 정답 기준) ----
+// ---- 글자 카드 모드 (첫 번째 정답 기준) ----
 function buildTiles(w){
-  const target=flat(w.en[0]);
+  const target=flat(ansOf(w)[0]);
   state.target=target;
   const tb=$('tiles'); tb.innerHTML='';
   shuffle([...target]).forEach(ch=>{
@@ -379,7 +389,7 @@ function judge(val){
   if(state.answered) return;
   const w=state.queue[state.i];
   if(!val.trim()) return;
-  const ok = w.en.some(a=>flat(a)===flat(val));
+  const ok = ansOf(w).some(a=>flat(a)===flat(val));
   const fb=$('fb');
   if(ok){
     state.answered=true; state.right++;
@@ -396,7 +406,7 @@ function judge(val){
   }
 }
 function finish(w){
-  const en=document.createElement('span'); en.className='en'; en.textContent=w.en.join(' / ');
+  const en=document.createElement('span'); en.className='en'; en.textContent=ansOf(w).join(' / ');
   $('fb').append(en);
   $('hintBtn').style.display='none'; $('sayBtn').style.display=''; $('next').style.display='';
   if(state.mode==='type'){ $('inp').blur(); $('inp').disabled=true; $('check').disabled=true; }
@@ -409,7 +419,7 @@ $('next').onclick=()=>{ state.i++; if(state.i<state.queue.length) ask(); else re
 
 // ---- 힌트: 1번 = 글자 수, 2번 = 첫 글자 ----
 $('hintBtn').onclick=()=>{
-  const a=state.queue[state.i].en[0];
+  const a=ansOf(state.queue[state.i])[0];
   state.hint=Math.min(state.hint+1,2);
   $('hint').textContent=[...a].map((c,k)=> c===' '?' ': (state.hint>=2&&k===0? c : '_')).join('');
   if(state.hint>=2) $('hintBtn').style.display='none';
@@ -435,7 +445,7 @@ function result(){
   $('stars').innerHTML=[0,1,2].map(i=>star(i<k)).join('');
   const ul=$('wrongList'); ul.innerHTML='';
   state.wrong.forEach(w=>{ const li=document.createElement('li'); const a=document.createElement('span'), b=document.createElement('span');
-    a.textContent=w.ko; b.textContent=w.en.join(' / '); li.append(a,b); ul.append(li) });
+    a.textContent=askOf(w); b.textContent=ansOf(w).join(' / '); li.append(a,b); ul.append(li) });
   $('wrongPanel').style.display = state.wrong.length?'':'none';
   $('retryWrong').style.display = state.wrong.length?'':'none';
 }
