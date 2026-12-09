@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영어 단어 맞추기</title>
+<!--
+  ===== 설정 =====
+  아래 SHEET_URL에 구글 시트 주소를 붙여넣으세요.
+  - 방법 A: 시트 [공유] → "링크가 있는 모든 사용자: 뷰어" 로 바꾼 뒤 주소창 링크를 그대로 붙여넣기
+  - 방법 B: [파일] → [공유] → [웹에 게시] → CSV 로 게시한 링크 붙여넣기
+  비워두면 예시 단어로 실행됩니다.
+  주소 뒤에 ?sheet=시트주소 를 붙여서 열어도 됩니다.
+-->
+<script>const SHEET_URL = "https://docs.google.com/spreadsheets/d/1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk/edit?usp=drivesdk";</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sky:#3a86ff;--sun:#ffd23f;--coral:#ff5a5f;--mint:#2ec4b6;
+  --bg:#eef5ff;--card:#fff;--ink:#1d2340;--soft:#6b7394;--line:#d9e3f5;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 "Jua",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;cursor:pointer;border:0}
+.wrap{max-width:720px;margin:0 auto;padding:20px 16px 40px;min-height:100%;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.top h1{margin:0;font-size:clamp(24px,6vw,28px);font-weight:400;color:var(--sky);white-space:nowrap}
+.status{font-size:13px;color:var(--soft)}
+.status.warn{color:#c0392b}
+.screen{display:none;flex-direction:column;gap:16px}
+.screen.on{display:flex}
+.panel{background:var(--card);border-radius:24px;padding:20px;box-shadow:0 6px 0 var(--line)}
+.label{font-size:15px;color:var(--soft);margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.lv{background:var(--bg);border-radius:18px;padding:14px 10px;text-align:center;box-shadow:0 4px 0 var(--line);transition:transform .1s}
+.lv b{display:block;font-size:24px;font-weight:400}
+.lv small{color:var(--soft);font-size:13px}
+.lv.sel{background:var(--sun);box-shadow:0 4px 0 #d9ab00}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg button{flex:1;min-height:48px;border-radius:14px;background:var(--bg);font-size:17px;box-shadow:0 3px 0 var(--line);padding:0 12px}
+.seg button.sel{background:var(--sky);color:#fff;box-shadow:0 3px 0 #1f5fc4}
+.big{min-height:60px;border-radius:20px;font-size:24px;color:#fff;background:var(--coral);box-shadow:0 6px 0 #c9393e}
+.big:active,.lv:active,.seg button:active,.tile:active{transform:translateY(3px)}
+.big:disabled{opacity:.4}
+.ghost{min-height:48px;border-radius:14px;background:var(--card);box-shadow:0 3px 0 var(--line);padding:0 16px;font-size:17px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>영어 단어 맞추기</h1>
+    <div class="status" id="status">단어 불러오는 중…</div>
+  </div>
+
+  <!-- 시작 화면 -->
+  <section class="screen on" id="home">
+    <div class="panel">
+      <p class="label">레벨을 골라요</p>
+      <div class="grid" id="levels"></div>
+    </div>
+    <div class="panel">
+      <p class="label">어떻게 풀까요?</p>
+      <div class="seg" id="modes">
+        <button data-v="type" class="sel">키보드로 쓰기</button>
+        <button data-v="tile">알파벳 카드 누르기</button>
+      </div>
+      <p class="label" style="margin-top:16px">몇 문제?</p>
+      <div class="seg" id="counts">
+        <button data-v="10" class="sel">10문제</button>
+        <button data-v="20">20문제</button>
+        <button data-v="0">전부</button>
+      </div>
+    </div>
+    <button class="big" id="start" disabled>시작!</button>
+  </section>
+
+  <!-- 문제 화면 -->
+  <style>
+  .bar{height:14px;background:var(--card);border-radius:99px;overflow:hidden;box-shadow:inset 0 2px 0 var(--line)}
+  .bar i{display:block;height:100%;width:0;background:var(--mint);border-radius:99px;transition:width .3s}
+  .meta{display:flex;justify-content:space-between;color:var(--soft);font-size:15px}
+  .q{background:var(--sun);border-radius:28px;padding:34px 20px 28px;text-align:center;box-shadow:0 8px 0 #d9ab00;position:relative}
+  .q .ko{font-size:clamp(40px,11vw,64px);line-height:1.1;overflow-wrap:anywhere}
+  .q .hint{margin-top:14px;font:800 26px/1.2 "Nunito",sans-serif;letter-spacing:.25em;min-height:32px;color:var(--ink)}
+  .q.shake{animation:shake .35s}
+  @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+  .ans{display:flex;gap:10px}
+  .ans input{flex:1;min-height:64px;border:3px solid var(--line);border-radius:20px;padding:0 18px;font:800 28px "Nunito",sans-serif;color:var(--ink);background:var(--card);outline:none}
+  .ans input:focus{border-color:var(--sky)}
+  .ans .big{padding:0 22px}
+  .slots{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;min-height:60px}
+  .slot{width:44px;height:54px;border-radius:12px;background:var(--card);border-bottom:4px solid var(--line);display:grid;place-items:center;font:800 28px "Nunito",sans-serif}
+  .tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .tile{width:54px;height:58px;border-radius:14px;background:var(--sky);color:#fff;font:800 28px "Nunito",sans-serif;box-shadow:0 4px 0 #1f5fc4}
+  .tile:disabled{visibility:hidden}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .tools svg{width:20px;height:20px;vertical-align:-4px;margin-right:4px}
+  .fb{text-align:center;font-size:22px;min-height:34px}
+  .fb.ok{color:#159a8c}.fb.no{color:var(--coral)}
+  .fb .en{font:800 30px "Nunito",sans-serif;color:var(--ink);display:block}
+  </style>
+  <section class="screen" id="play">
+    <div class="meta"><span id="lvName"></span><span id="pos"></span></div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="q" id="qbox">
+      <div class="ko" id="ko"></div>
+      <div class="hint" id="hint"></div>
+    </div>
+    <div id="typeArea" class="ans">
+      <input id="inp" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영어로 써요" enterkeyhint="done">
+      <button class="big" id="check">확인</button>
+    </div>
+    <div id="tileArea" style="display:none;flex-direction:column;gap:14px">
+      <div class="slots" id="slots"></div>
+      <div class="tiles" id="tiles"></div>
+    </div>
+    <div class="fb" id="fb"></div>
+    <div class="tools">
+      <button class="ghost" id="hintBtn">힌트</button>
+      <button class="ghost" id="backBtn" style="display:none">한 글자 지우기</button>
+      <button class="ghost" id="sayBtn" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>발음 듣기</button>
+      <button class="big" id="next" style="display:none;font-size:20px;padding:0 26px;min-height:52px">다음</button>
+    </div>
+    <button class="ghost" id="quit" style="align-self:center;color:var(--soft)">그만하기</button>
+  </section>
+
+  <!-- 결과 화면 -->
+  <style>
+  .score{text-align:center}
+  .score .n{font-size:64px;color:var(--sky);line-height:1}
+  .stars{display:flex;justify-content:center;gap:6px;margin:12px 0 4px}
+  .stars svg{width:48px;height:48px}
+  .wl{list-style:none;margin:0;padding:0}
+  .wl li{display:flex;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:2px dashed var(--line);font-size:19px}
+  .wl li span:last-child{font:800 19px "Nunito",sans-serif;color:var(--coral);text-align:right}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row .big{flex:1;font-size:20px;padding:0 16px}
+  </style>
+  <section class="screen" id="done">
+    <div class="panel score">
+      <div class="stars" id="stars"></div>
+      <div class="n" id="scoreN"></div>
+      <div style="color:var(--soft)" id="scoreT"></div>
+    </div>
+    <div class="panel" id="wrongPanel">
+      <p class="label">다시 볼 단어</p>
+      <ul class="wl" id="wrongList"></ul>
+    </div>
+    <div class="row">
+      <button class="big" id="retryWrong" style="background:var(--sky);box-shadow:0 6px 0 #1f5fc4">틀린 것만 다시</button>
+      <button class="big" id="home2">처음으로</button>
+    </div>
+  </section>
+</div>
+
+<script>
+{
+// ===== 예시 단어 (시트 연결 전 / 실패 시 사용) =====
+const SAMPLE = `레벨,한글,영어
+1,사과,apple
+1,고양이,cat
+1,개,dog
+1,책,book
+1,빨간색,red
+1,하나,one
+1,엄마,mom
+1,해,sun
+2,학교,school
+2,친구,friend
+2,물,water
+2,크다,big/large
+2,작다,small/little
+2,행복한,happy
+2,연필,pencil
+2,의자,chair
+3,아침,morning
+3,배고픈,hungry
+3,선생님,teacher
+3,토끼,rabbit
+3,날씨,weather
+3,생일,birthday
+3,창문,window
+3,월요일,Monday
+4,도서관,library
+4,도시락,lunch box
+4,아름다운,beautiful
+4,기억하다,remember
+4,중요한,important
+4,여행,trip/travel
+4,동물원,zoo
+4,겨울,winter
+5,가끔,sometimes
+5,설명하다,explain
+5,환경,environment
+5,조용한,quiet
+5,경험,experience
+5,결정하다,decide
+5,편리한,convenient
+5,이웃,neighbor/neighbour
+6,과학자,scientist
+6,발명하다,invent
+6,역사,history
+6,사회,society
+6,용기,courage
+6,존경하다,respect
+6,인내심,patience
+6,정부,government`;
+
+const $ = id => document.getElementById(id);
+const state = {words:[], levels:[], level:null, mode:'type', count:10, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
+
+// ---- 시트 주소 → CSV 주소 ----
+function toCsvUrl(u){
+  u = (u||'').trim(); if(!u) return '';
+  if(/output=csv|tqx=out:csv|format=csv/.test(u)) return u;
+  const pub = u.match(/\/spreadsheets\/d\/e\/([^/]+)/);
+  if(pub){ const g=u.match(/gid=(\d+)/); return `https://docs.google.com/spreadsheets/d/e/${pub[1]}/pub?output=csv${g?'&gid='+g[1]:''}`; }
+  const id = u.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if(id){ const g=u.match(/gid=(\d+)/); return `https://docs.google.com/spreadsheets/d/${id[1]}/gviz/tq?tqx=out:csv${g?'&gid='+g[1]:''}`; }
+  return u;
+}
+
+function parseCSV(t){
+  const rows=[]; let row=[], f='', q=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(q){ if(c==='"'){ if(t[i+1]==='"'){f+='"';i++} else q=false } else f+=c }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(f); f='' }
+    else if(c==='\n'){ row.push(f); rows.push(row); row=[]; f='' }
+    else if(c!=='\r') f+=c;
+  }
+  if(f!==''||row.length){ row.push(f); rows.push(row) }
+  return rows;
+}
+
+function toWords(rows){
+  if(!rows.length) return [];
+  const h = rows[0].map(s=>s.trim().toLowerCase());
+  const find = keys => h.findIndex(x=>keys.some(k=>x.includes(k)));
+  let iL=find(['레벨','단계','level']), iK=find(['한글','뜻','korean','한국어']), iE=find(['영어','english','정답','단어']);
+  let body = rows.slice(1);
+  if(iK<0 || iE<0){ iL=0; iK=1; iE=2; body=rows; } // 헤더 없으면 A=레벨, B=한글, C=영어
+  return body.map(r=>({
+    lv:(iL>=0 ? (r[iL]||'') : '').trim() || '1',
+    ko:(r[iK]||'').trim(),
+    en:(r[iE]||'').split('/').map(s=>s.trim()).filter(Boolean)
+  })).filter(w=>w.ko && w.en.length);
+}
+
+// 스크립트 태그로 시트 읽기 (파일로 열어도 동작, CORS 영향 없음)
+function gvizRows(sheetUrl){
+  return new Promise((ok,fail)=>{
+    const id = (sheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)||[])[1];
+    if(!id || id==='e') return fail(new Error('시트 ID를 못 찾음'));
+    const g = (sheetUrl.match(/gid=(\d+)/)||[])[1];
+    const cb = '__sheet'+Date.now();
+    const s = document.createElement('script');
+    const timer = setTimeout(()=>{ cleanup(); fail(new Error('응답 없음')) }, 10000);
+    function cleanup(){ clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb] = res=>{
+      cleanup();
+      if(res.status==='error') return fail(new Error((res.errors&&res.errors[0]&&res.errors[0].detailed_message)||'시트 오류'));
+      const t = res.table, cell = c => c==null ? '' : String(c.f!=null ? c.f : (c.v!=null ? c.v : ''));
+      const rows = [t.cols.map(c=>c.label||'')].concat(t.rows.map(r=>r.c.map(cell)));
+      ok(rows);
+    };
+    s.onerror = ()=>{ cleanup(); fail(new Error('시트가 공개 상태가 아니거나 인터넷 연결 문제')) };
+    s.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?headers=1&tqx=out:json;responseHandler:${cb}${g?'&gid='+g:''}&_=${Date.now()}`;
+    document.head.append(s);
+  });
+}
+
+async function load(){
+  const param = new URLSearchParams(location.search).get('sheet');
+  const raw = param || SHEET_URL;
+  const url = toCsvUrl(raw);
+  const st = $('status');
+  if(url){
+    try{
+      let w;
+      if(/\/spreadsheets\/d\/(?!e\/)/.test(raw)){
+        w = toWords(await gvizRows(raw));
+      } else {
+        const res = await fetch(url, {cache:'no-store'});
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        const txt = await res.text();
+        if(/^\s*</.test(txt)) throw new Error('시트가 공개 상태가 아니에요');
+        w = toWords(parseCSV(txt));
+      }
+      if(!w.length) throw new Error('읽을 단어가 없어요');
+      setWords(w); st.textContent = `시트 연결됨 · 단어 ${w.length}개`; return;
+    }catch(e){
+      st.textContent = `시트 연결 실패 (${e.message}) · 예시 단어로 실행 중`; st.classList.add('warn');
+    }
+  } else st.textContent = '예시 단어로 실행 중 (시트 미연결)';
+  setWords(toWords(parseCSV(SAMPLE)));
+}
+
+function setWords(w){
+  state.words = w;
+  const seen=[]; w.forEach(x=>{ if(!seen.includes(x.lv)) seen.push(x.lv) });
+  if(seen.every(s=>!isNaN(s))) seen.sort((a,b)=>a-b);
+  state.levels = seen;
+  const box=$('levels'); box.innerHTML='';
+  seen.forEach(lv=>{
+    const b=document.createElement('button'); b.className='lv';
+    const n=w.filter(x=>x.lv===lv).length;
+    const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `레벨 ${lv}`;
+    const s=document.createElement('small'); s.textContent=`단어 ${n}개`;
+    b.append(t,s);
+    b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
+    box.append(b);
+  });
+}
+
+// ---- 선택 버튼 ----
+function seg(id,key,conv){
+  const box=$(id);
+  box.onclick=e=>{ const b=e.target.closest('button'); if(!b) return;
+    [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); state[key]=conv(b.dataset.v); };
+}
+seg('modes','mode',v=>v); seg('counts','count',v=>+v);
+
+const shuffle = a => { a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]} return a };
+const norm = s => s.toLowerCase().replace(/[.!?'’]/g,'').replace(/\s+/g,' ').trim();
+const flat = s => norm(s).replace(/ /g,'');
+
+function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',s===id)); window.scrollTo(0,0) }
+
+function begin(list){
+  state.queue=list; state.i=0; state.wrong=[]; state.right=0;
+  $('lvName').textContent = isNaN(state.level)? state.level : `레벨 ${state.level}`;
+  show('play'); ask();
+}
+$('start').onclick=()=>{
+  let pool=shuffle(state.words.filter(w=>w.lv===state.level));
+  if(state.count) pool=pool.slice(0,state.count);
+  begin(pool);
+};
+
+function ask(){
+  const w=state.queue[state.i];
+  state.tries=0; state.hint=0; state.answered=false; state.built='';
+  $('ko').textContent=w.ko; $('hint').textContent=''; $('fb').textContent=''; $('fb').className='fb';
+  $('pos').textContent=`${state.i+1} / ${state.queue.length}`;
+  $('prog').style.width = (state.i/state.queue.length*100)+'%';
+  $('next').style.display='none'; $('sayBtn').style.display='none'; $('hintBtn').style.display='';
+  const tile = state.mode==='tile';
+  $('typeArea').style.display = tile?'none':'flex';
+  $('tileArea').style.display = tile?'flex':'none';
+  $('backBtn').style.display = tile?'':'none';
+  if(tile) buildTiles(w); else { const i=$('inp'); i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
+}
+
+// ---- 알파벳 카드 모드 (첫 번째 정답 기준) ----
+function buildTiles(w){
+  const target=flat(w.en[0]);
+  state.target=target;
+  const tb=$('tiles'); tb.innerHTML='';
+  shuffle([...target]).forEach(ch=>{
+    const b=document.createElement('button'); b.className='tile'; b.textContent=ch;
+    b.onclick=()=>{ if(state.answered) return; b.disabled=true; state.built+=ch; state.used=(state.used||[]).concat(b); drawSlots(); if(state.built.length===target.length) judge(state.built); };
+    tb.append(b);
+  });
+  state.used=[]; drawSlots();
+}
+function drawSlots(){
+  const s=$('slots'); s.innerHTML='';
+  for(let k=0;k<state.target.length;k++){ const d=document.createElement('div'); d.className='slot'; d.textContent=state.built[k]||''; s.append(d) }
+}
+$('backBtn').onclick=()=>{ if(state.answered||!state.built) return; state.built=state.built.slice(0,-1); const b=state.used.pop(); if(b) b.disabled=false; drawSlots(); };
+function resetTiles(){ state.built=''; (state.used||[]).forEach(b=>b.disabled=false); state.used=[]; drawSlots(); }
+
+// ---- 채점 ----
+function judge(val){
+  if(state.answered) return;
+  const w=state.queue[state.i];
+  if(!val.trim()) return;
+  const ok = w.en.some(a=>flat(a)===flat(val));
+  const fb=$('fb');
+  if(ok){
+    state.answered=true; state.right++;
+    fb.className='fb ok'; fb.textContent= state.tries? '맞았어요!' : '정답! 최고예요!';
+    finish(w);
+  } else if(state.tries===0){
+    state.tries=1; fb.className='fb no'; fb.textContent='아쉬워요, 한 번 더!';
+    const q=$('qbox'); q.classList.remove('shake'); void q.offsetWidth; q.classList.add('shake');
+    if(state.mode==='tile') resetTiles(); else { $('inp').select(); }
+  } else {
+    state.answered=true; state.wrong.push(w);
+    fb.className='fb no'; fb.textContent='정답은';
+    finish(w);
+  }
+}
+function finish(w){
+  const en=document.createElement('span'); en.className='en'; en.textContent=w.en.join(' / ');
+  $('fb').append(en);
+  $('hintBtn').style.display='none'; $('sayBtn').style.display=''; $('next').style.display='';
+  if(state.mode==='type'){ $('inp').blur(); $('inp').disabled=true; $('check').disabled=true; }
+  say(w.en[0]);
+}
+$('check').onclick=()=>judge($('inp').value);
+$('inp').addEventListener('keydown',e=>{ if(e.key==='Enter' && !e.isComposing){ e.preventDefault(); e.stopPropagation(); judge($('inp').value) } });
+document.addEventListener('keydown',e=>{ if(e.key==='Enter' && state.answered && $('play').classList.contains('on') && document.activeElement!==$('next')){ e.preventDefault(); $('next').click() } });
+$('next').onclick=()=>{ state.i++; if(state.i<state.queue.length) ask(); else result(); };
+
+// ---- 힌트: 1번 = 글자 수, 2번 = 첫 글자 ----
+$('hintBtn').onclick=()=>{
+  const a=state.queue[state.i].en[0];
+  state.hint=Math.min(state.hint+1,2);
+  $('hint').textContent=[...a].map((c,k)=> c===' '?' ': (state.hint>=2&&k===0? c : '_')).join('');
+  if(state.hint>=2) $('hintBtn').style.display='none';
+};
+
+// ---- 발음 ----
+function say(t){
+  try{ const s=window.speechSynthesis; if(!s) return; s.cancel();
+    const u=new SpeechSynthesisUtterance(t); u.lang='en-US'; u.rate=.85;
+    const v=s.getVoices().find(v=>/en-US/i.test(v.lang)); if(v) u.voice=v; s.speak(u);
+  }catch(e){}
+}
+$('sayBtn').onclick=()=>say(state.queue[state.i].en[0]);
+
+// ---- 결과 ----
+function result(){
+  show('done');
+  const n=state.queue.length, r=state.right, p=r/n;
+  $('scoreN').textContent=`${r} / ${n}`;
+  $('scoreT').textContent= p===1?'다 맞았어요! 대단해요!' : p>=.7?'아주 잘했어요!' : p>=.4?'좋아요, 조금만 더!' : '다시 해보면 더 잘할 수 있어요!';
+  const star=on=>`<svg viewBox="0 0 24 24"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z" fill="${on?'#ffd23f':'#d9e3f5'}" stroke="${on?'#d9ab00':'#c5d0e6'}" stroke-width="1.2"/></svg>`;
+  const k = p===1?3 : p>=.7?2 : p>=.4?1 : 0;
+  $('stars').innerHTML=[0,1,2].map(i=>star(i<k)).join('');
+  const ul=$('wrongList'); ul.innerHTML='';
+  state.wrong.forEach(w=>{ const li=document.createElement('li'); const a=document.createElement('span'), b=document.createElement('span');
+    a.textContent=w.ko; b.textContent=w.en.join(' / '); li.append(a,b); ul.append(li) });
+  $('wrongPanel').style.display = state.wrong.length?'':'none';
+  $('retryWrong').style.display = state.wrong.length?'':'none';
+}
+$('retryWrong').onclick=()=>begin(shuffle(state.wrong));
+$('home2').onclick=()=>show('home');
+$('quit').onclick=()=>{ if(state.i>0 || state.answered){ state.queue=state.queue.slice(0,state.i+(state.answered?1:0)); result(); } else show('home'); };
+
+load();
+}
+</script>
+</body>
+</html>
