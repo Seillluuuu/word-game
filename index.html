@@ -349,7 +349,7 @@ function setWords(w){
   });
 }
 
-// ---- 날짜 선택 (최근 날짜가 맨 앞, 마지막에 "전체") ----
+// ---- 날짜 선택 (시트 순서대로 오래된 날짜부터, 마지막에 "전체") ----
 function dayLabel(d){
   if(!d) return '날짜 없음';
   let m=d.match(/^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/) || d.match(/^\d{4}\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\.?$/);
@@ -358,7 +358,6 @@ function dayLabel(d){
 function showDays(){
   const list=state.words.filter(x=>x.lv===state.level);
   const days=[]; list.forEach(x=>{ if(!days.includes(x.day)) days.push(x.day) });
-  days.reverse(); // 시트 아래쪽 = 최근
   const box=$('days'); box.innerHTML='';
   const opts = days.length>1 || days[0] ? days.map(d=>[d,dayLabel(d),list.filter(x=>x.day===d).length]) : [];
   opts.push(['*','전체',list.length]);
@@ -369,7 +368,7 @@ function showDays(){
     b.append(t,sm);
     b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
     box.append(b);
-    if(i===0) b.click();
+    if(i===Math.max(0,opts.length-2)) b.click(); // 기본 선택: 가장 최근 날짜
   });
   $('dayPanel').style.display='';
   try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
