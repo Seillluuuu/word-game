@@ -67,7 +67,6 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="grid" id="levels"></div>
     </div>
     <div class="panel" id="dayPanel" style="display:none">
-      <p class="label">언제 배운 단어?</p>
       <div class="grid days" id="days"></div>
     </div>
     <div class="panel">
@@ -354,14 +353,14 @@ function showDays(){
   const days=[]; list.forEach(x=>{ if(!days.includes(x.day)) days.push(x.day) });
   const box=$('days'); box.innerHTML='';
   const opts = days.length>1 || days[0] ? days.map(d=>[d,dayLabel(d),list.filter(x=>x.day===d).length]) : [];
-  opts.push(['*','전체',list.length]);
+  if(!opts.length) opts.push(['*','전체',list.length]); // 날짜가 하나도 없을 때만
   opts.forEach(([v,label,n],i)=>{
     const b=document.createElement('button'); b.className='lv';
     const t=document.createElement('b'); t.textContent=label;
     b.append(t);
     b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
     box.append(b);
-    if(i===Math.max(0,opts.length-2)) b.click(); // 기본 선택: 가장 최근 날짜
+    if(i===opts.length-1) b.click(); // 기본 선택: 가장 최근 날짜
   });
   $('dayPanel').style.display='';
   try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
