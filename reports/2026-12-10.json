@@ -1,0 +1,38 @@
+{
+ "changes": [],
+ "round1_errors": [],
+ "round1_warnings": [],
+ "round2": [
+  "ok: 시트 연결 성공(상태문구 숨김)",
+  "ok: 반 버튼 12개",
+  "ok: [Awesome] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Amazing] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brilliant] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Cool] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brave] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Dreamy] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Excellent] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Fantastic] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Wise] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Diligent] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Clever] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Bright] 날짜 버튼 Dec 8, Dec 9"
+ ],
+ "round3": [
+  "ok: [Awesome] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Amazing] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Brilliant] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Cool] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Brave] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Dreamy] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Excellent] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Fantastic] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Wise] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Diligent] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Clever] Dec 9 4문제 Korean→English / Keyboard",
+  "ok: [Bright] Dec 9 4문제 Korean→English / Keyboard"
+ ],
+ "round4": [
+  "확인 못 함: 라이브 사이트/시트 공개 CSV 조회가 이번 실행 환경에서 권한 대기 타임아웃으로 막힘"
+ ]
+}
