@@ -13,6 +13,12 @@
   주소 뒤에 ?sheet=시트주소 를 붙여서 열어도 됩니다.
 -->
 <script>const SHEET_URL = "https://docs.google.com/spreadsheets/d/1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk/edit?usp=drivesdk";</script>
+<!--
+  학생 기록: 구글 Apps Script 웹 앱 주소(…/exec)를 RECORD_URL에 붙여넣으면
+  게임이 끝날 때마다 기록이 저장됩니다. 비워두면 기록하지 않습니다.
+  학생 명단은 단어 시트의 '학생' 탭에서 읽습니다 (1행 = 반 이름, 아래로 학생 영어 이름).
+-->
+<script>const RECORD_URL = "";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
 <style>
@@ -42,6 +48,8 @@ button{font:inherit;cursor:pointer;border:0}
 .seg.months{flex-wrap:nowrap;overflow-x:auto;margin-bottom:14px;padding-bottom:4px}
 .seg.months button{flex:0 0 auto;min-height:44px}
 .days .lv b{font-size:21px}
+.names{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+.names .lv b{font-size:21px}
 .lv b{overflow-wrap:anywhere}
 .lv b{display:block;font-size:24px;font-weight:400}
 .lv small{color:var(--soft);font-size:13px}
@@ -69,6 +77,10 @@ button{font:inherit;cursor:pointer;border:0}
     <div class="panel">
       <p class="label">Choose your class</p>
       <div class="grid" id="levels"></div>
+    </div>
+    <div class="panel" id="namePanel" style="display:none">
+      <p class="label">Who are you?</p>
+      <div class="grid names" id="names"></div>
     </div>
     <div class="panel" id="dayPanel" style="display:none">
       <div class="seg months" id="months"></div>
@@ -223,7 +235,61 @@ const SAMPLE = `레벨,한글,영어
 6,정부,government`;
 
 const $ = id => document.getElementById(id);
-const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:0, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:''};
+const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:0, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:'',
+  roster:null, student:null, kind:'main', first:0, quit:false, auto:false};
+
+// ---- 학생 명단 ('학생' 탭: 1행 = 반 이름, 아래로 영어 이름) ----
+function parseRoster(rows, classes){
+  if(!rows || !rows.length || !classes) return null;
+  const out={};
+  rows[0].forEach((h,j)=>{
+    h=(h||'').trim(); if(!classes.includes(h)) return;
+    const names=[]; rows.slice(1).forEach(r=>{ const n=(r[j]||'').trim(); if(n && !names.includes(n)) names.push(n) });
+    if(names.length) out[h]=names;
+  });
+  return Object.keys(out).length ? out : null;
+}
+const ME_KEY='ywe.me', Q_KEY='ywe.outbox';
+function loadMe(){ try{ return JSON.parse(localStorage.getItem(ME_KEY)||'null') }catch(e){ return null } }
+function saveMe(v){ try{ localStorage.setItem(ME_KEY, JSON.stringify(v)) }catch(e){} }
+const namesOf = lv => (state.roster && state.roster[lv]) || null;
+const needName = () => !!namesOf(state.level);
+function updateStart(){
+  const waitName = needName() && !state.student;
+  $('start').disabled = !state.day || waitName;
+  $('start').textContent = waitName ? 'Choose your name' : 'Game Start!';
+}
+
+// ---- 기록 보내기 (실패하면 폰에 보관했다가 다음에 다시 보냄) ----
+let memQ=[], flushing=false, flushAgain=false;
+function getQ(){ try{ return JSON.parse(localStorage.getItem(Q_KEY)||'[]') }catch(e){ return memQ } }
+function setQ(q){ memQ=q.slice(-50); try{ localStorage.setItem(Q_KEY, JSON.stringify(memQ)) }catch(e){} }
+async function flush(){
+  if(!RECORD_URL) return;
+  if(flushing){ flushAgain=true; return; }
+  flushing=true; flushAgain=false; const done=new Set();
+  try{
+    for(const r of getQ()){
+      await fetch(RECORD_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(r)});
+      done.add(r.id);
+    }
+  }catch(e){ flushAgain=false; }
+  setQ(getQ().filter(x=>!done.has(x.id)));
+  flushing=false;
+  if(flushAgain) flush();
+}
+function record(){
+  if(!RECORD_URL || !state.student || !needName() || !state.queue.length) return;
+  setQ(getQ().concat({
+    id: Date.now().toString(36)+Math.random().toString(36).slice(2,8),
+    c: state.level, n: state.student, day: state.day==='*' ? 'All' : (state.day||''),
+    dir: state.dir, mode: state.mode, kind: state.kind, quit: state.quit,
+    total: state.queue.length, right: state.right, first: state.first,
+    wrong: state.wrong.map(w=>w.en.join('/'))
+  }));
+  flush();
+}
+window.addEventListener('online', ()=>flush());
 
 // ---- 시트 주소 → CSV 주소 ----
 function toCsvUrl(u){
@@ -304,6 +370,7 @@ async function load(){
       if(/\/spreadsheets\/d\/(?!e\/)/.test(raw)){
         // 1) 반목록 탭에서 반 이름 읽기 → 2) 반마다 같은 이름의 탭 읽기
         let classes = null;
+        const rosterP = gvizRows(raw, '학생').catch(()=>null);
         try{
           const list = await gvizRows(raw, '반목록');
           if((list[0][0]||'').trim()==='반명') classes = list.slice(1).map(r=>(r[0]||'').trim()).filter(Boolean);
@@ -311,6 +378,7 @@ async function load(){
         if(classes && classes.length){
           const per = await Promise.all(classes.map(c=>gvizRows(raw,c).then(rows=>toWords(rows).map(x=>({...x,lv:c}))).catch(()=>[])));
           w = per.flat(); state.order = classes;
+          state.roster = parseRoster(await rosterP, classes);
         } else {
           w = toWords(await gvizRows(raw));
         }
@@ -342,9 +410,30 @@ function setWords(w){
     const n=w.filter(x=>x.lv===lv).length;
     const t=document.createElement('b'); t.textContent = isNaN(lv)? lv : `Level ${lv}`;
     b.append(t); if(!n) b.disabled=true;
-    b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showDays(); };
+    b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showNames(); showDays(); };
     box.append(b);
   });
+  // 이 폰에서 전에 고른 반·이름이 있으면 바로 선택해 둠
+  const me=loadMe(), i=me ? seen.indexOf(me.c) : -1;
+  if(i>=0 && (namesOf(me.c)||[]).includes(me.n) && !box.children[i].disabled){
+    state.auto=true; box.children[i].click(); state.auto=false;
+  }
+}
+
+// ---- 이름 선택 ----
+function showNames(){
+  const list=namesOf(state.level), panel=$('namePanel'), box=$('names');
+  box.innerHTML=''; state.student=null;
+  if(!list){ panel.style.display='none'; updateStart(); return; }
+  const me=loadMe();
+  list.forEach(n=>{
+    const b=document.createElement('button'); b.className='lv';
+    const t=document.createElement('b'); t.textContent=n; b.append(t);
+    b.onclick=()=>{ state.student=n; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); saveMe({c:state.level,n}); updateStart(); };
+    if(me && me.c===state.level && me.n===n){ b.classList.add('sel'); state.student=n; }
+    box.append(b);
+  });
+  panel.style.display=''; updateStart();
 }
 
 // ---- 날짜 선택: 월 버튼 → 그 달 날짜 버튼 (시트 순서 = 오래된 순) ----
@@ -391,13 +480,13 @@ function showDays(){
   const mbox=$('months'); mbox.innerHTML='';
   groups.forEach((g,i)=>{
     const b=document.createElement('button'); b.textContent=g.label;
-    b.onclick=()=>{ [...mbox.children].forEach(c=>c.classList.toggle('sel',c===b)); drawDays(g.days); try{ b.scrollIntoView({block:'nearest',inline:'nearest'}) }catch(e){} };
+    b.onclick=()=>{ [...mbox.children].forEach(c=>c.classList.toggle('sel',c===b)); drawDays(g.days); if(!state.auto) try{ b.scrollIntoView({block:'nearest',inline:'nearest'}) }catch(e){} };
     mbox.append(b);
     if(i===groups.length-1) b.click(); // 기본: 가장 최근 달
   });
   mbox.style.display = groups.length>1 || groups[0].key!=='all' ? '' : 'none';
   $('dayPanel').style.display='';
-  try{ $('dayPanel').scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
+  if(!state.auto) try{ (needName() && !state.student ? $('namePanel') : $('dayPanel')).scrollIntoView({behavior:'smooth',block:'nearest'}) }catch(e){}
 }
 function drawDays(days){
   const box=$('days'); box.innerHTML='';
@@ -405,7 +494,7 @@ function drawDays(days){
     const b=document.createElement('button'); b.className='lv';
     const t=document.createElement('b'); t.textContent=dayLabel(v);
     b.append(t);
-    b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); $('start').disabled=false; };
+    b.onclick=()=>{ state.day=v; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); updateStart(); };
     box.append(b);
     if(i===days.length-1) b.click(); // 기본: 그 달의 가장 최근 날짜
   });
@@ -428,8 +517,8 @@ const flat = s => norm(s).replace(/ /g,'');
 
 function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',s===id)); window.scrollTo(0,0) }
 
-function begin(list){
-  state.queue=list; state.i=0; state.wrong=[]; state.right=0;
+function begin(list, kind){
+  state.queue=list; state.i=0; state.wrong=[]; state.right=0; state.first=0; state.quit=false; state.kind=kind||'main';
   $('lvName').textContent = (isNaN(state.level)? state.level : `Level ${state.level}`) + (state.day ? ' · '+dayLabel(state.day) : '');
   show('play'); ask();
 }
@@ -487,7 +576,7 @@ function judge(val){
   const ok = ansOf(w).some(a=>flat(a)===flat(val));
   const fb=$('fb');
   if(ok){
-    state.answered=true; state.right++;
+    state.answered=true; state.right++; if(!state.tries) state.first++;
     fb.className='fb ok'; fb.textContent= state.tries? 'Correct!' : 'Perfect!';
     finish(w);
   } else if(state.tries===0){
@@ -543,12 +632,14 @@ function result(){
     a.textContent=askOf(w); b.textContent=ansOf(w).join(' / '); li.append(a,b); ul.append(li) });
   $('wrongPanel').style.display = state.wrong.length?'':'none';
   $('retryWrong').style.display = state.wrong.length?'':'none';
+  record();
 }
-$('retryWrong').onclick=()=>begin(shuffle(state.wrong));
+$('retryWrong').onclick=()=>begin(shuffle(state.wrong),'retry');
 $('home2').onclick=()=>show('home');
-$('quit').onclick=()=>{ if(state.i>0 || state.answered){ state.queue=state.queue.slice(0,state.i+(state.answered?1:0)); result(); } else show('home'); };
+$('quit').onclick=()=>{ if(state.i>0 || state.answered){ state.queue=state.queue.slice(0,state.i+(state.answered?1:0)); state.quit=true; result(); } else show('home'); };
 
 load();
+flush();
 }
 </script>
 </body>
