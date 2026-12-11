@@ -36,6 +36,16 @@ def class_list(tabs):
     if not rows or (rows[0][0] if rows[0] else '').strip() != '반명': return None
     return [r[0].strip() for r in rows[1:] if r and r[0].strip()]
 
+def roster_of(tabs):
+    """'학생' 탭 → {반: [이름...]} (중복 포함). 탭이 없으면 None."""
+    rows = tabs.get('학생')
+    if not rows: return None
+    out = {}
+    for j, h in enumerate(rows[0]):
+        h = h.strip()
+        if h: out[h] = [r[j].strip() for r in rows[1:] if j < len(r) and r[j].strip()]
+    return out
+
 def words_of(rows):
     """게임(index.html toWords)과 같은 규칙으로 단어 목록 생성."""
     if not rows: return [], {}
@@ -108,7 +118,17 @@ def check_data(new):
             near = lower.get(c.strip().lower())
             errs.append(f"반목록의 '{c}'와 똑같은 이름의 탭이 없음" + (f" (비슷한 탭: '{near}' → 대소문자/띄어쓰기 맞추기)" if near else '') + ' → 이 반은 "단어 없음"')
     for t in tabs:
-        if t != '반목록' and t not in classes: warns.append(f"탭 '{t}'가 반목록에 없음 → 게임에 안 나옴")
+        if t not in ('반목록', '학생') and t not in classes: warns.append(f"탭 '{t}'가 반목록에 없음 → 게임에 안 나옴")
+    # 학생 명단 ('학생' 탭: 1행 = 반 이름, 아래로 영어 이름)
+    roster = roster_of(tabs)
+    if roster is not None:
+        for c in roster:
+            if c not in classes: warns.append(f"'학생' 탭의 '{c}' 반이 반목록에 없음 → 이 반 학생은 이름을 고를 수 없음")
+        for c in classes:
+            if c not in roster: warns.append(f"[{c}] '학생' 탭에 명단이 없음 → 이름 선택 없이 진행, 기록 안 남음")
+        for c, names in roster.items():
+            d = [n for n, k in Counter(names).items() if k > 1]
+            if d: warns.append(f"[{c}] '학생' 탭에 같은 이름 중복: {', '.join(d)} → 기록이 섞임")
     for c in classes:
         rows = tabs.get(c)
         if rows is None: continue
@@ -203,6 +223,12 @@ def ui_tests(new, html, classes, focus):
             exp_labels = [day_label(d) for d in exp_days] if any(exp_days) else ['All']
             okd = got_labels == exp_labels
             R2.append(('ok' if okd else 'ERROR') + f': [{c}] 날짜 버튼 {", ".join(got_labels)}' + ('' if okd else f' (기대 {", ".join(exp_labels)})'))
+            roster = roster_of(tabs) or {}
+            exp_names = list(dict.fromkeys(roster.get(c, [])))
+            got_names = [x.strip() for x in pg.locator('#names .lv').all_inner_texts()] if pg.is_visible('#namePanel') else []
+            if pg.locator('#namePanel').count() and (exp_names or got_names):  # 이름 기능이 있는 버전에서만
+                okn = got_names == exp_names
+                R2.append(('ok' if okn else 'ERROR') + f': [{c}] 이름 버튼 {len(got_names)}개' + ('' if okn else f' (화면 {got_names} / 시트 {exp_names})'))
         # 3라운드: 변경된 날짜(없으면 각 반 최신 날짜)를 실제로 끝까지 풀어보기
         R3 = results['round3']
         for c, day, depth in focus:
@@ -224,6 +250,8 @@ def ui_tests(new, html, classes, focus):
                             if cand.nth(k).inner_text().strip() == lbl: cand.nth(k).click(); found = True; break
                         if found: break
                     if not found: R3.append(f'ERROR: [{c}] {lbl} 버튼을 못 찾음'); break
+                    if pg.is_visible('#namePanel') and pg.locator('#names .lv').count():
+                        pg.locator('#names .lv').first.click()
                     pg.click('#dirs button >> nth=' + ('0' if direction == 'ko2en' else '1'))
                     pg.click('#modes button >> nth=' + ('0' if mode == 'type' else '1'))
                     pg.click('#start'); pg.wait_for_timeout(100)
