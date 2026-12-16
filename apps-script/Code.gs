@@ -204,7 +204,7 @@ function doPost(e) {
       sheet_(LOG).appendRow([
         new Date(), txt(c), txt(n), txt(str(d.day, 20)),
         d.dir === 'en2ko' ? '영→한' : '한→영',
-        d.mode === 'tile' ? '카드' : '키보드',
+        ({ tile: '카드', mole: '두더지', rain: '단어비' })[d.mode] || '키보드',
         d.kind === 'retry' ? '오답복습' : '본게임',
         total, right, first, right / total, txt(wrong), d.quit ? '중단' : '', txt(id)
       ]);

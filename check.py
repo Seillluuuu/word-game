@@ -274,7 +274,7 @@ def ui_tests(new, html, classes, focus, roster=None):
             ci = classes.index(c)
             ws = [w for w in words_of(tabs.get(c, []))[0] if w['ko'] and w['en'] and (w['day'] == day)]
             if not ws: continue
-            combos = [('ko2en','type'),('ko2en','tile'),('en2ko','type'),('en2ko','tile')] if depth == 'full' else [('ko2en','type')]
+            combos = [('ko2en','type'),('ko2en','tile'),('en2ko','type'),('en2ko','tile'),('ko2en','mole'),('ko2en','rain')] if depth == 'full' else [('ko2en','type')]
             for direction, mode in combos:
                 if True:
                     pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(600)
@@ -292,7 +292,7 @@ def ui_tests(new, html, classes, focus, roster=None):
                     if pg.is_visible('#namePanel') and pg.locator('#names .lv').count():
                         pg.locator('#names .lv').first.click()
                     pg.click('#dirs button >> nth=' + ('0' if direction == 'ko2en' else '1'))
-                    pg.click('#modes button >> nth=' + ('0' if mode == 'type' else '1'))
+                    pg.click(f'#modes button[data-v="{mode}"]')
                     if pg.is_disabled('#start'):
                         R3.append(f'ERROR: [{c}] {lbl} 시작 버튼이 안 눌림 ("{pg.inner_text("#start")}")'); break
                     sent_before = len(posts)
@@ -302,13 +302,28 @@ def ui_tests(new, html, classes, focus, roster=None):
                         q = ', '.join(w['ko'] if direction == 'ko2en' else w['en'])
                         amap.setdefault(q, []).append(w['en'] if direction == 'ko2en' else w['ko'])
                     fails = []
-                    for _ in range(len(ws)):
+                    if mode == 'rain':
+                        # 단어비: 내려오는 단어를 보고 바로 입력 (Enter 없이 터져야 함)
+                        for _ in range(len(ws) * 3):
+                            if pg.is_visible('#done.on'): break
+                            d = pg.locator('#rainField .drop:not(.pop)')
+                            if not d.count(): pg.wait_for_timeout(300); continue
+                            q = d.first.inner_text().strip(); cands = amap.get(q)
+                            if not cands: fails.append(f'단어비 "{q}"를 시트에서 못 찾음'); break
+                            pg.fill('#rainInp', cands[0][0]); pg.wait_for_timeout(150)
+                            if 'Perfect' not in pg.inner_text('#fb'): fails.append(f'단어비 "{q}" 정답 "{cands[0][0]}" 입력했는데 안 터짐'); break
+                        pg.wait_for_selector('#done.on', timeout=5000)
+                    for _ in range(0 if mode == 'rain' else len(ws)):
                         q = pg.inner_text('#ko').strip()
                         cands = amap.get(q)
                         if not cands: fails.append(f'문제 "{q}"를 시트에서 못 찾음'); break
                         ans = cands[0][0]
                         if mode == 'type':
                             pg.fill('#inp', ans); pg.press('#inp', 'Enter')
+                        elif mode == 'mole':
+                            m = pg.locator('#moleArea .mole.up').filter(has_text=re.compile('^' + re.escape(ans) + '$'))
+                            try: m.first.wait_for(timeout=8000); m.first.click()
+                            except Exception: fails.append(f'두더지 "{q}" 정답 "{ans}"이 안 튀어나옴'); break
                         else:
                             target = re.sub(r'[.!?\'’]', '', ans.lower()).replace(' ', '')
                             for ch in target:
@@ -333,7 +348,7 @@ def ui_tests(new, html, classes, focus, roster=None):
                             if len(new_posts) != 1: fails.append(f'기록 전송 {len(new_posts)}번 (1번이어야 함)')
                             elif not (p0.get('c') == c and p0.get('total') == len(ws) and p0.get('right') == len(ws) and p0.get('k') == TEST_CODE and p0.get('n')):
                                 fails.append(f"기록 내용 이상 (반 {p0.get('c')}, 문제 {p0.get('total')}, 맞힘 {p0.get('right')})")
-                    tag = {'ko2en': 'Korean→English', 'en2ko': 'English→Korean'}[direction] + ' / ' + {'type': 'Keyboard', 'tile': 'Card'}[mode]
+                    tag = {'ko2en': 'Korean→English', 'en2ko': 'English→Korean'}[direction] + ' / ' + {'type': 'Keyboard', 'tile': 'Card', 'mole': 'Mole', 'rain': 'Rain'}[mode]
                     R3.append(('ok' if not fails else 'ERROR') + f': [{c}] {lbl} {len(ws)}문제 {tag}' + (' + 기록 전송' if named and not fails else '') + ('' if not fails else ' → ' + '; '.join(fails)))
         if errs: results['round2'].append('ERROR: 자바스크립트 오류 ' + '; '.join(errs[:3]))
         b.close()

@@ -51,7 +51,7 @@
 ## 5. 게임 화면 흐름 (main 기준)
 
 로고(You Will) → `Choose your class` → 월 버튼(`Dec 2026`) + 날짜 버튼(`Dec 9`, 최근 날짜가 기본 선택)
-→ `Step 1`: Korean → English / English → Korean → `Step 2`: Keyboard / Card → `Game Start!`
+→ `Step 1`: Korean → English / English → Korean → `Step 2`: Keyboard / Card / Mole(두더지: 뜻 보고 맞는 단어 두더지 탭) / Rain(단어비: 떨어지는 뜻을 바닥 닿기 전에 입력, 기록엔 '단어비') → `Game Start!`
 → 문제마다 기회 2번 (Hint: 1번 = 글자 수, 2번 = 첫 글자; Listen = 브라우저 TTS)
 → 결과: 별점, `Review these words`, `Retry wrong words`, `Home`
 
