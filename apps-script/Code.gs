@@ -227,6 +227,77 @@ function updateSummary() {
     return xs.length + '회' + (a == null ? '' : ' ' + Math.round(a * 100) + '%');
   })));
   writeTable_(ss, WEEK, wHead, wRows);
+
+  writeOverview_(ss, students, recs, now, monday);
+  writeByDay_(ss, students, recs);
+  writeWrongWords_(ss, students, recs);
+  // 탭 순서: 요약을 맨 앞에 (폰에서 시트를 열면 처음 보이는 탭)
+  const ov = ss.getSheetByName(OVER);
+  if (ov && ov.getIndex() !== 1) { ss.setActiveSheet(ov); ss.moveActiveSheet(1); }
+}
+
+const OVER = '요약', BYDAY = '날짜별', WRONG = '틀린 단어';
+const rate_ = xs => { const d = xs.filter(x => !x.quit); return d.length ? d.reduce((s, x) => s + x.right / x.total, 0) / d.length : null; };
+const pctTxt_ = v => v == null ? '' : Math.round(v * 100) + '%';
+
+// 요약: 반마다 이번 주(월요일부터) 한 학생 / 안 한 학생, 평균, 지난주와 비교
+function writeOverview_(ss, students, recs, now, monday) {
+  const thisW = monday(now), lastW = monday(new Date(now.getTime() - 7 * 864e5));
+  const classes = [];
+  students.forEach(s => { if (!classes.includes(s.c)) classes.push(s.c); });
+  const head = ['반', '학생 수', '이번 주 한 학생', '이번 주 안 한 학생', '이번 주 게임 수', '이번 주 평균', '지난주 평균', '변화(%p)'];
+  const rows = classes.map(c => {
+    const ss_ = students.filter(s => s.c === c);
+    const wk = w => recs.filter(x => x.c === c && x.main && monday(x.t) === w);
+    const cur = wk(thisW), prev = wk(lastW);
+    const did = ss_.filter(s => cur.some(x => x.n === s.n));
+    const not = ss_.filter(s => !cur.some(x => x.n === s.n)).map(s => s.n);
+    const a = rate_(cur), b = rate_(prev);
+    return [c, ss_.length, did.length + '명', not.length ? not.join(', ') : '모두 함', cur.length,
+      pctTxt_(a), pctTxt_(b), a == null || b == null ? '' : Math.round((a - b) * 100)];
+  });
+  writeTable_(ss, OVER, head, rows, sh => sh.setColumnWidth(4, 320));
+}
+
+// 날짜별: 반 · 단어 날짜 · 학생마다 본게임 결과 (안 한 학생도 '안 함'으로 표시)
+function writeByDay_(ss, students, recs) {
+  const head = ['반', '단어 날짜', '이름', '횟수', '첫 점수', '최고 점수', '최근 점수', '마지막으로 한 날'];
+  const rows = [];
+  const classes = [];
+  students.forEach(s => { if (!classes.includes(s.c)) classes.push(s.c); });
+  classes.forEach(c => {
+    const cr = recs.filter(x => x.c === c && x.main);
+    // 단어 날짜: 처음 기록된 순서의 반대 (최근 날짜가 위로)
+    const days = [];
+    cr.forEach(x => { if (x.day && !days.includes(x.day)) days.push(x.day); });
+    days.reverse().forEach(d => students.filter(s => s.c === c).forEach(s => {
+      const xs = cr.filter(x => x.day === d && x.n === s.n);
+      if (!xs.length) { rows.push([c, d, s.n, '안 함', '', '', '', '']); return; }
+      const done = xs.filter(x => !x.quit).map(x => x.right / x.total);
+      rows.push([c, d, s.n, xs.length + '회',
+        done.length ? pctTxt_(done[0]) : '중단', done.length ? pctTxt_(Math.max(...done)) : '',
+        done.length ? pctTxt_(done[done.length - 1]) : '', xs[xs.length - 1].t]);
+    }));
+  });
+  writeTable_(ss, BYDAY, head, rows, sh => sh.getRange(2, 8, Math.max(rows.length, 1), 1).setNumberFormat('yyyy-mm-dd hh:mm'));
+}
+
+// 틀린 단어: 반마다 본게임에서 많이 틀린 단어 15개
+function writeWrongWords_(ss, students, recs) {
+  const head = ['반', '단어', '틀린 횟수', '틀린 학생 수', '틀린 학생', '마지막으로 틀린 날'];
+  const rows = [];
+  const classes = [];
+  students.forEach(s => { if (!classes.includes(s.c)) classes.push(s.c); });
+  classes.forEach(c => {
+    const m = {};
+    recs.filter(x => x.c === c && x.main).forEach(x => x.wrong.split(',').map(w => w.trim()).filter(Boolean).forEach(w => {
+      const e = m[w] = m[w] || { n: 0, who: [], t: x.t };
+      e.n++; if (!e.who.includes(x.n)) e.who.push(x.n); e.t = x.t;
+    }));
+    Object.keys(m).sort((a, b) => m[b].n - m[a].n || m[b].who.length - m[a].who.length).slice(0, 15)
+      .forEach(w => rows.push([c, w, m[w].n, m[w].who.length, m[w].who.join(', '), m[w].t]));
+  });
+  writeTable_(ss, WRONG, head, rows, sh => sh.getRange(2, 6, Math.max(rows.length, 1), 1).setNumberFormat('yyyy-mm-dd'));
 }
 
 function writeTable_(ss, name, head, rows, fmt) {
