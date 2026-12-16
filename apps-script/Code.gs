@@ -1,30 +1,47 @@
 /**
- * You Will English – 학생 기록 저장용 Apps Script
+ * You Will English – 학생 기록 저장 + 명단 제공용 Apps Script (기록 시트에 붙은 스크립트)
  *
- * 설치 (기록용 스프레드시트 하나당 한 번):
- *  1. 구글 드라이브에서 새 스프레드시트를 만든다 (예: "You Will English 기록"). 링크 공유는 하지 않는다.
- *  2. [확장 프로그램] → [Apps Script] → 이 파일 내용을 통째로 붙여넣고 저장.
- *  3. 위쪽 함수 목록에서 setup 을 고르고 [실행] → 권한 허용.
- *     ('기록', '학생별', '주별' 탭과 1시간마다 요약을 새로 고치는 트리거가 만들어짐)
- *  4. [배포] → [새 배포] → 유형 "웹 앱" → 다음 사용자 인증 정보로 실행: "나",
- *     액세스 권한이 있는 사용자: "모든 사용자" → 배포 → 나오는 웹 앱 URL(…/exec)을 복사.
- *  5. 그 URL을 게임 index.html 의 RECORD_URL 에 넣는다.
- *  6. 선생님(친구)에게는 이 스프레드시트만 "뷰어" 또는 "편집자"로 공유한다.
+ * 설치는 clasp로 한다 (apps-script 폴더에서):
+ *   clasp login → clasp create-script --type sheets --title "You Will English 기록" → clasp push
+ *   → 스크립트 편집기에서 setup 실행(권한 허용) → 웹 앱 배포(실행: 나 / 액세스: 모든 사용자)
+ *   → …/exec URL을 게임 index.html 의 RECORD_URL 에 넣는다.
  *
- * 코드를 고친 뒤에는 [배포] → [배포 관리] → 연필 → 버전 "새 버전" → 배포 해야 반영된다 (URL 그대로).
+ * 기록 시트 탭:
+ *   설정   B1 = 학원 코드(숫자 4자리). 아이들이 폰에서 처음 한 번 입력한다. 바꾸면 10분 안에 반영.
+ *   학생   1행 = 반 이름, 아래로 학생 영어 이름. (명단은 여기에만 둔다. 공개 단어 시트나 git에 두지 말 것)
+ *   기록 / 학생별 / 주별   게임 기록과 요약.
+ * 이 시트는 공유하지 않는다 (원장: 편집자, 선생님: 뷰어).
  */
 
 // ===== 설정 =====
-const WORD_SHEET_ID = '1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk'; // 단어 시트 ('학생' 탭 명단 확인용)
+const WORD_SHEET_ID = '1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk'; // 단어 시트 (setup 때 반 이름만 읽음)
 const TZ = 'Asia/Seoul';
 const WEEKS = 8; // '주별' 탭에 보여줄 최근 주 수
+const MAX_FAILS = 30; // 10분 동안 코드가 이만큼 틀리면 10분간 잠금
 
-const LOG = '기록', SUM = '학생별', WEEK = '주별';
+const LOG = '기록', SUM = '학생별', WEEK = '주별', ROSTER = '학생', CONF = '설정';
 const LOG_HEAD = ['시간', '반', '이름', '날짜', '방향', '방식', '구분', '문제수', '맞힘', '한번에 맞힘', '정답률', '틀린 단어', '중단', 'ID'];
 
 function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(TZ);
+  const conf = sheet_(CONF);
+  if (!String(conf.getRange('B1').getDisplayValue()).trim()) {
+    conf.getRange('A1:B1').setValues([['학원 코드', String(Math.floor(1000 + Math.random() * 9000))]]);
+    conf.getRange('B1').setNumberFormat('@');
+    conf.getRange('A3').setValue('아이들이 게임 처음 열 때 넣는 숫자입니다. 바꾸면 모든 폰에서 새 코드를 다시 넣어야 해요.').setFontColor('#888888');
+  }
+  const ros = sheet_(ROSTER);
+  if (ros.getLastRow() === 0) {
+    let classes = [];
+    try {
+      const v = SpreadsheetApp.openById(WORD_SHEET_ID).getSheetByName('반목록').getDataRange().getDisplayValues();
+      classes = v.slice(1).map(r => String(r[0]).trim()).filter(Boolean);
+    } catch (e) {}
+    if (classes.length) ros.getRange(1, 1, 1, classes.length).setValues([classes]).setFontWeight('bold');
+    ros.setFrozenRows(1);
+    ros.getRange('A:Z').setNumberFormat('@');
+  }
   const log = sheet_(LOG);
   if (log.getLastRow() === 0) {
     log.appendRow(LOG_HEAD);
@@ -49,25 +66,66 @@ function sheet_(name) {
   return ss.getSheetByName(name) || ss.insertSheet(name);
 }
 
-// 단어 시트 '학생' 탭 → {반: [이름...]}. 못 읽으면 null (그때는 이름 확인 없이 저장)
+// '학생' 탭 → {반: [이름...]}. 탭이 없거나 비면 null (그때는 이름 확인 없이 저장)
 function roster_() {
   const cache = CacheService.getScriptCache();
   const hit = cache.get('roster');
   if (hit) return JSON.parse(hit);
   let out = null;
-  try {
-    const s = SpreadsheetApp.openById(WORD_SHEET_ID).getSheetByName('학생');
-    if (s) {
-      const v = s.getDataRange().getDisplayValues();
-      out = {};
-      (v[0] || []).forEach((h, j) => {
-        h = String(h).trim();
-        if (h) out[h] = v.slice(1).map(r => String(r[j]).trim()).filter(Boolean);
-      });
-    }
-  } catch (e) { out = null; }
+  const s = SpreadsheetApp.getActive().getSheetByName(ROSTER);
+  if (s && s.getLastRow() > 1) {
+    const v = s.getDataRange().getDisplayValues();
+    out = {};
+    (v[0] || []).forEach((h, j) => {
+      h = String(h).trim();
+      const names = [];
+      v.slice(1).forEach(r => { const n = String(r[j]).trim(); if (n && !names.includes(n)) names.push(n); });
+      if (h && names.length) out[h] = names;
+    });
+    if (!Object.keys(out).length) out = null;
+  }
   if (out) cache.put('roster', JSON.stringify(out), 600);
   return out;
+}
+
+function academyCode_() {
+  const cache = CacheService.getScriptCache();
+  let c = cache.get('code');
+  if (c == null) {
+    const s = SpreadsheetApp.getActive().getSheetByName(CONF);
+    c = s ? String(s.getRange('B1').getDisplayValue()).trim() : '';
+    cache.put('code', c, 600);
+  }
+  return c;
+}
+
+// 'ok' | 'bad' | 'locked'. 틀린 횟수는 스크립트 전체 기준 (마구 넣어보기 방지)
+function checkCode_(k) {
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('fails') || 0);
+  if (fails >= MAX_FAILS) return 'locked';
+  const code = academyCode_();
+  if (code && String(k == null ? '' : k).trim() === code) return 'ok';
+  cache.put('fails', String(fails + 1), 600);
+  return 'bad';
+}
+
+// ===== 게임에 명단 내려주기 (JSONP: ?action=roster&code=1234&callback=fn) =====
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  let res;
+  try {
+    if (p.action === 'ping') res = { ok: true };
+    else if (p.action === 'roster') {
+      const chk = checkCode_(p.code);
+      res = chk === 'ok' ? { ok: true, roster: roster_() || {} } : { ok: false, err: chk };
+    } else res = { ok: false, err: 'action' };
+  } catch (err) { res = { ok: false, err: 'error' }; }
+  const json = JSON.stringify(res);
+  const cb = String(p.callback || '');
+  if (/^[A-Za-z_$][\w$]{0,63}$/.test(cb))
+    return ContentService.createTextOutput(cb + '(' + json + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
+  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
 // ===== 게임에서 기록 받기 =====
@@ -77,12 +135,13 @@ function doPost(e) {
     const str = (x, n) => String(x == null ? '' : x).replace(/[\r\n\t]/g, ' ').trim().slice(0, n);
     const num = x => Math.max(0, Math.min(500, Math.floor(Number(x) || 0)));
     const txt = s => "'" + s; // 시트가 12/8 같은 값을 날짜·수식으로 바꾸지 않게 텍스트로 저장
+    const chk = checkCode_(d.k);
+    if (chk !== 'ok') return out_(chk === 'locked' ? 'locked' : 'badcode');
     const c = str(d.c, 40), n = str(d.n, 40), id = str(d.id, 40);
     const total = num(d.total), right = Math.min(num(d.right), total), first = Math.min(num(d.first), right);
     if (!c || !n || !total) return out_('bad');
     const r = roster_();
     if (r && !(r[c] || []).includes(n)) return out_('unknown');
-
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
