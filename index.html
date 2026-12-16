@@ -68,6 +68,7 @@ button{font:inherit;cursor:pointer;border:0}
 .big:active,.lv:active,.seg button:active,.tile:active{transform:translateY(3px)}
 .big:disabled{opacity:.4}
 .ghost{min-height:48px;border-radius:14px;background:var(--card);box-shadow:0 3px 0 var(--line);padding:0 16px;font-size:17px}
+#modes{display:grid;grid-template-columns:1fr 1fr}
 @media (max-width:420px){.seg button{font-size:clamp(13px,3.9vw,15px);padding:0 8px;white-space:nowrap}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -111,6 +112,8 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="seg" id="modes">
         <button data-v="type" class="sel">Keyboard</button>
         <button data-v="tile">Card</button>
+        <button data-v="mole">Mole</button>
+        <button data-v="rain">Rain</button>
       </div>
     </div>
     <button class="big" id="start" disabled>Game Start!</button>
@@ -139,6 +142,22 @@ button{font:inherit;cursor:pointer;border:0}
   .tile:disabled{visibility:hidden}
   .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
   .tools svg{width:20px;height:20px;vertical-align:-4px;margin-right:4px}
+  /* 두더지 */
+  .moles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 10px}
+  .hole{position:relative;height:104px;overflow:hidden;border-radius:18px}
+  .hole::after{content:"";position:absolute;left:6%;right:6%;bottom:2px;height:18px;border-radius:50%;background:#5b4636;box-shadow:inset 0 6px 0 #3e2f24;z-index:2;pointer-events:none}
+  .mole{position:absolute;left:50%;bottom:12px;width:88%;height:90px;transform:translate(-50%,110%);transition:transform .18s ease-out;border-radius:44px 44px 14px 14px;
+    background:radial-gradient(circle at 34% 19%,#1d2340 0 4px,transparent 5px),radial-gradient(circle at 66% 19%,#1d2340 0 4px,transparent 5px),radial-gradient(ellipse at 50% 31%,#ff9aa2 0 6px,transparent 7px),#a47551;
+    box-shadow:inset 0 -6px 0 #7d573a;z-index:1;padding:36px 4px 0;color:var(--ink)}
+  .mole.up{transform:translate(-50%,0)}
+  .mole span{display:block;background:#fff;border-radius:10px;padding:2px 4px;font:800 18px/1.15 "Nunito","Jua",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+  .mole.ko span{font-family:"Jua",sans-serif;font-weight:400}
+  .mole.hit{background-color:var(--mint)} .mole.miss{background-color:#c9393e}
+  /* 단어비 */
+  .rain{position:relative;height:300px;border-radius:22px;background:linear-gradient(#dcecff,#f5f9ff);box-shadow:inset 0 -8px 0 #ffb3b5;overflow:hidden}
+  .drop{position:absolute;top:0;transform:translateX(-50%);background:var(--sun);border-radius:16px;padding:6px 14px;box-shadow:0 4px 0 #d9ab00;font-size:24px;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+  .drop.en{font:800 22px "Nunito","Jua",sans-serif}
+  .drop.pop{background:var(--mint);box-shadow:0 4px 0 #159a8c;transition:transform .25s,opacity .25s;transform:translateX(-50%) scale(1.4);opacity:0}
   .fb{text-align:center;font-size:22px;min-height:34px}
   .fb.ok{color:#159a8c}.fb.no{color:var(--coral)}
   .fb .en{font:800 30px "Nunito","Jua",sans-serif;color:var(--ink);display:block}
@@ -158,8 +177,13 @@ button{font:inherit;cursor:pointer;border:0}
       <div class="slots" id="slots"></div>
       <div class="tiles" id="tiles"></div>
     </div>
+    <div id="moleArea" class="moles" style="display:none"></div>
+    <div id="rainArea" style="display:none;flex-direction:column;gap:10px">
+      <div class="rain" id="rainField"></div>
+      <div class="ans"><input id="rainInp" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
+    </div>
     <div class="fb" id="fb"></div>
-    <div class="tools">
+    <div class="tools" id="tools">
       <button class="ghost" id="hintBtn">Hint</button>
       <button class="ghost" id="backBtn" style="display:none">Undo</button>
       <button class="ghost" id="sayBtn" style="display:none"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Listen</button>
@@ -583,7 +607,7 @@ const shuffle = a => { a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.rand
 const norm = s => s.toLowerCase().replace(/[.!?'’]/g,'').replace(/\s+/g,' ').trim();
 const flat = s => norm(s).replace(/ /g,'');
 
-function show(id){ ['home','play','done'].forEach(s=>$(s).classList.toggle('on',s===id)); window.scrollTo(0,0) }
+function show(id){ if(id!=='play'){ if(typeof stopGames==='function') stopGames(); document.querySelector('.top').style.display=''; } ['home','play','done'].forEach(s=>$(s).classList.toggle('on',s===id)); window.scrollTo(0,0) }
 
 function begin(list, kind){
   state.queue=list; state.i=0; state.wrong=[]; state.right=0; state.first=0; state.quit=false; state.kind=kind||'main';
@@ -597,19 +621,168 @@ $('start').onclick=()=>{
 };
 
 function ask(){
+  stopGames();
+  if(state.mode==='rain') return startRain();
   const w=state.queue[state.i];
   state.tries=0; state.hint=0; state.answered=false; state.built='';
   $('ko').textContent=askOf(w); $('ko').classList.toggle('en',!ko2en()); $('hint').textContent=''; $('fb').textContent=''; $('fb').className='fb';
   $('pos').textContent=`${state.i+1} / ${state.queue.length}`;
   $('prog').style.width = (state.i/state.queue.length*100)+'%';
   $('next').style.display='none'; $('sayBtn').style.display= ko2en()?'none':''; $('hintBtn').style.display='';
-  const tile = state.mode==='tile';
-  $('typeArea').style.display = tile?'none':'flex';
-  $('tileArea').style.display = tile?'flex':'none';
+  const tile = state.mode==='tile', mole = state.mode==='mole';
+  layout(state.mode);
   $('backBtn').style.display = tile?'':'none';
   const inp=$('inp'); inp.lang= ko2en()?'en':'ko'; inp.placeholder= ko2en()?'Type in English':'Type in Korean';
-  if(tile) buildTiles(w); else { const i=inp; i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
+  if(tile) buildTiles(w); else if(mole) buildMoles(w); else { const i=inp; i.value=''; i.disabled=false; $('check').disabled=false; i.focus(); }
 }
+// 모드마다 보이는 영역
+function layout(m){
+  $('typeArea').style.display = m==='type'?'flex':'none';
+  $('tileArea').style.display = m==='tile'?'flex':'none';
+  $('moleArea').style.display = m==='mole'?'grid':'none';
+  $('rainArea').style.display = m==='rain'?'flex':'none';
+  $('qbox').style.display = m==='rain'?'none':'';
+  $('tools').style.display = m==='rain'?'none':'';
+  document.querySelector('.top').style.display = m==='rain'?'none':''; // 단어비: 키보드 올라와도 자리 넓게
+}
+function stopGames(){ stopMoles(); stopRain(); }
+
+// ---- 두더지: 맞는 뜻이 적힌 두더지를 톡 ----
+let moleTimer=null;
+const HOLES=6, MOLE_UP=1900, MOLE_EVERY=950;
+function moleChoices(w){
+  // 오답: 같은 날짜 → 같은 반 → 전체 단어 순으로 채움 (정답과 같은 말은 빼기)
+  const bad=new Set(ansOf(w).map(flat)), out=[];
+  const pools=[state.words.filter(x=>x.lv===state.level && x.day===w.day), state.words.filter(x=>x.lv===state.level), state.words];
+  for(const p of pools) for(const x of shuffle(p)){
+    if(out.length>=HOLES-1) break;
+    const a=ansOf(x)[0]; if(!a || bad.has(flat(a)) || out.some(o=>flat(o)===flat(a))) continue;
+    out.push(a);
+  }
+  return out;
+}
+function buildMoles(w){
+  const box=$('moleArea'); box.innerHTML='';
+  const right=ansOf(w)[0], wrongs=moleChoices(w);
+  const ms=[];
+  for(let k=0;k<HOLES;k++){
+    const h=document.createElement('div'); h.className='hole';
+    const b=document.createElement('button'); b.className='mole'+(ko2en()?'':' ko'); b.type='button';
+    const t=document.createElement('span'); b.append(t); h.append(b); box.append(h);
+    b.onpointerdown=e=>{ e.preventDefault(); whack(b); };
+    b.onclick=()=>whack(b);
+    ms.push(b);
+  }
+  let tick=0, lastRight=-9;
+  const pop=()=>{
+    if(state.answered) return;
+    tick++;
+    const down=ms.filter(b=>!b.classList.contains('up'));
+    const showing=ms.filter(b=>b.classList.contains('up')).map(b=>b.dataset.v);
+    const n=Math.min(down.length, Math.random()<.5?1:2);
+    shuffle(down).slice(0,n).forEach(b=>{
+      let v;
+      if(!showing.includes(right) && (tick-lastRight>=2 || Math.random()<.45 || !wrongs.length)){ v=right; lastRight=tick; }
+      else v=shuffle(wrongs.filter(x=>!showing.includes(x)))[0]||right;
+      if(v===right) lastRight=tick;
+      showing.push(v); b.dataset.v=v; b.firstChild.textContent=v;
+      const L=[...v].length; b.firstChild.style.fontSize=(L<=6?18:L<=8?16:L<=10?14:12)+'px'; // 긴 단어는 작게 (한 줄에)
+      b.classList.remove('hit','miss'); b.classList.add('up');
+      clearTimeout(b._t); b._t=setTimeout(()=>{ if(!state.answered) b.classList.remove('up') }, MOLE_UP);
+    });
+  };
+  pop(); moleTimer=setInterval(pop, MOLE_EVERY);
+}
+function whack(b){
+  if(state.answered || !b.classList.contains('up') || b._busy) return;
+  b._busy=true; setTimeout(()=>b._busy=false, 250);
+  const v=b.dataset.v, ok=ansOf(state.queue[state.i]).some(a=>flat(a)===flat(v));
+  b.classList.add(ok?'hit':'miss');
+  if(!ok){ clearTimeout(b._t); setTimeout(()=>b.classList.remove('up','miss'), 300); }
+  judge(v);
+  if(state.answered){
+    stopMoles();
+    const right=ansOf(state.queue[state.i])[0];
+    [...$('moleArea').querySelectorAll('.mole')].forEach(m=>{ if(m.dataset.v===right && m.classList.contains('up')) m.classList.add('hit'); else if(m!==b) m.classList.remove('up'); });
+  }
+}
+function stopMoles(){ clearInterval(moleTimer); moleTimer=null; }
+
+// ---- 단어비: 내려오는 뜻을 바닥에 닿기 전에 입력 ----
+let rain=null;
+const RAIN_START=10000, RAIN_MIN=4500, RAIN_MAX=14000;
+function sizeRain(){
+  const vv=window.visualViewport, h=vv?vv.height:innerHeight;
+  $('rainField').style.height=Math.max(200, Math.min(480, h-200))+'px';
+}
+function startRain(){
+  layout('rain');
+  const field=$('rainField'); field.innerHTML='';
+  const inp=$('rainInp'); inp.value=''; inp.lang= ko2en()?'en':'ko'; inp.placeholder= ko2en()?'Type in English':'Type in Korean';
+  $('fb').textContent=''; $('fb').className='fb';
+  rain={ptr:0, drops:[], done:[], dur:state.rainDur||RAIN_START, last:0, raf:0};
+  sizeRain(); rainPos();
+  rainSpawn();
+  rain.raf=requestAnimationFrame(rainLoop);
+  inp.focus();
+}
+function rainPos(){
+  const n=state.queue.length, d=rain?rain.done.length:0;
+  $('pos').textContent=`${Math.min(d+1,n)} / ${n}`; $('prog').style.width=(d/n*100)+'%';
+}
+function rainSpawn(){
+  if(!rain || rain.ptr>=state.queue.length) return;
+  const w=state.queue[rain.ptr++], el=document.createElement('div');
+  el.className='drop'+(ko2en()?'':' en'); el.textContent=askOf(w);
+  el.style.left=(18+Math.random()*64)+'%';
+  $('rainField').append(el);
+  rain.drops.push({w, el, p:0, dur:rain.dur});
+}
+function rainLoop(ts){
+  if(!rain) return;
+  const dt = rain.last ? Math.min(ts-rain.last, 100) : 0; // 다른 앱 갔다 오면 멈춘 걸로
+  rain.last=ts;
+  const H=$('rainField').clientHeight;
+  for(const d of [...rain.drops]){
+    d.p += dt/d.dur;
+    d.el.style.top = (d.p*(H-d.el.offsetHeight-8))+'px';
+    if(d.p>=1) rainMiss(d);
+  }
+  if(!rain) return;
+  const young=rain.drops[rain.drops.length-1];
+  if(!rain.drops.length || (rain.drops.length<2 && young.p>.55)) rainSpawn();
+  if(rain.ptr>=state.queue.length && !rain.drops.length){ const r=rain; rain=null; setTimeout(result, 700); return; }
+  rain.raf=requestAnimationFrame(rainLoop);
+}
+function rainRemove(d){ rain.drops=rain.drops.filter(x=>x!==d); rain.done.push(d.w); rainPos(); }
+function rainHit(d){
+  state.right++; state.first++;
+  rain.dur=Math.max(RAIN_MIN, rain.dur*.93); state.rainDur=rain.dur;
+  d.el.classList.add('pop'); setTimeout(()=>d.el.remove(), 300);
+  rainRemove(d);
+  const fb=$('fb'); fb.className='fb ok'; fb.textContent='Perfect!';
+  say(d.w.en[0]);
+}
+function rainMiss(d){
+  state.wrong.push(d.w);
+  rain.dur=Math.min(RAIN_MAX, rain.dur*1.12); state.rainDur=rain.dur;
+  d.el.remove(); rainRemove(d);
+  const fb=$('fb'); fb.className='fb no'; fb.textContent=askOf(d.w)+' = ';
+  const en=document.createElement('span'); en.className='en'; en.textContent=ansOf(d.w).join(' / '); fb.append(en);
+}
+function rainTry(final){
+  if(!rain) return;
+  const inp=$('rainInp'), v=flat(inp.value);
+  if(!v) return;
+  const d=rain.drops.find(d=>ansOf(d.w).some(a=>flat(a)===v));
+  if(d){ rainHit(d); inp.value=''; return; }
+  if(final){ const fb=$('fb'); fb.className='fb no'; fb.textContent='Try again!'; inp.select(); }
+}
+function stopRain(){ if(rain){ cancelAnimationFrame(rain.raf); rain=null; } }
+$('rainInp').addEventListener('input',e=>{ if(!e.isComposing) rainTry(false) });
+$('rainInp').addEventListener('compositionend',()=>rainTry(false));
+$('rainInp').addEventListener('keydown',e=>{ if(e.key==='Enter' && !e.isComposing){ e.preventDefault(); e.stopPropagation(); rainTry(true) } });
+if(window.visualViewport) visualViewport.addEventListener('resize',()=>{ if(rain){ sizeRain(); } });
 
 // ---- 글자 카드 모드 (첫 번째 정답 기준) ----
 function buildTiles(w){
@@ -704,7 +877,13 @@ function result(){
 }
 $('retryWrong').onclick=()=>begin(shuffle(state.wrong),'retry');
 $('home2').onclick=()=>show('home');
-$('quit').onclick=()=>{ if(state.i>0 || state.answered){ state.queue=state.queue.slice(0,state.i+(state.answered?1:0)); state.quit=true; result(); } else show('home'); };
+$('quit').onclick=()=>{
+  if(state.mode==='rain'){
+    const done=rain?rain.done:[]; stopRain();
+    if(!done.length) return show('home');
+    state.queue=done; state.quit=true; return result();
+  }
+  if(state.i>0 || state.answered){ state.queue=state.queue.slice(0,state.i+(state.answered?1:0)); state.quit=true; result(); } else show('home'); };
 
 load();
 flush();
