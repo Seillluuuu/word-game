@@ -16,7 +16,8 @@
 <!--
   학생 기록: 구글 Apps Script 웹 앱 주소(…/exec)를 RECORD_URL에 붙여넣으면
   게임이 끝날 때마다 기록이 저장됩니다. 비워두면 기록하지 않습니다.
-  학생 명단은 단어 시트의 '학생' 탭에서 읽습니다 (1행 = 반 이름, 아래로 학생 영어 이름).
+  학생 명단은 공개 단어 시트가 아니라 비공개 기록 시트의 '학생' 탭에 있고,
+  아이들이 학원 코드(기록 시트 '설정' 탭 B1)를 넣으면 이 주소에서 내려받습니다.
 -->
 <script>const RECORD_URL = "";</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -50,6 +51,12 @@ button{font:inherit;cursor:pointer;border:0}
 .days .lv b{font-size:21px}
 .names{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
 .names .lv b{font-size:21px}
+.code{display:flex;gap:10px}
+.code input{flex:1;min-height:60px;border:3px solid var(--line);border-radius:20px;padding:0 18px;font:800 28px "Nunito","Jua",sans-serif;letter-spacing:.3em;color:var(--ink);background:var(--bg);outline:none;width:100%}
+.code input:focus{border-color:var(--sky)}
+.code .big{padding:0 22px;font-size:22px}
+.codeMsg{margin:10px 0 0;font-size:15px;color:var(--coral)}
+.codeMsg:empty{display:none}
 .lv b{overflow-wrap:anywhere}
 .lv b{display:block;font-size:24px;font-weight:400}
 .lv small{color:var(--soft);font-size:13px}
@@ -74,6 +81,14 @@ button{font:inherit;cursor:pointer;border:0}
 
   <!-- 시작 화면 -->
   <section class="screen on" id="home">
+    <div class="panel" id="codePanel" style="display:none">
+      <p class="label">Enter the code from your teacher</p>
+      <form class="code" id="codeForm" autocomplete="off">
+        <input id="codeIn" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="Code">
+        <button class="big" id="codeOk" type="submit">OK</button>
+      </form>
+      <p class="codeMsg" id="codeMsg"></p>
+    </div>
     <div class="panel">
       <p class="label">Choose your class</p>
       <div class="grid" id="levels"></div>
@@ -236,7 +251,7 @@ const SAMPLE = `레벨,한글,영어
 
 const $ = id => document.getElementById(id);
 const state = {words:[], levels:[], level:null, mode:'type', dir:'ko2en', count:0, queue:[], i:0, tries:0, hint:0, wrong:[], right:0, answered:false, built:'',
-  roster:null, student:null, kind:'main', first:0, quit:false, auto:false};
+  roster:null, student:null, kind:'main', first:0, quit:false, auto:false, needCode:false};
 
 // ---- 학생 명단 ('학생' 탭: 1행 = 반 이름, 아래로 영어 이름) ----
 function parseRoster(rows, classes){
@@ -249,28 +264,80 @@ function parseRoster(rows, classes){
   });
   return Object.keys(out).length ? out : null;
 }
-const ME_KEY='ywe.me', Q_KEY='ywe.outbox';
+const ME_KEY='ywe.me', Q_KEY='ywe.outbox', CODE_KEY='ywe.code';
+function loadCode(){ try{ return localStorage.getItem(CODE_KEY)||'' }catch(e){ return '' } }
+function saveCode(v){ try{ v ? localStorage.setItem(CODE_KEY, v) : localStorage.removeItem(CODE_KEY) }catch(e){} }
 function loadMe(){ try{ return JSON.parse(localStorage.getItem(ME_KEY)||'null') }catch(e){ return null } }
 function saveMe(v){ try{ localStorage.setItem(ME_KEY, JSON.stringify(v)) }catch(e){} }
 const namesOf = lv => (state.roster && state.roster[lv]) || null;
 const needName = () => !!namesOf(state.level);
 function updateStart(){
   const waitName = needName() && !state.student;
-  $('start').disabled = !state.day || waitName;
-  $('start').textContent = waitName ? 'Choose your name' : 'Game Start!';
+  $('start').disabled = !state.day || waitName || state.needCode;
+  $('start').textContent = state.needCode ? 'Enter the code' : waitName ? 'Choose your name' : 'Game Start!';
 }
+
+// ---- 학원 코드 → 기록 서버에서 명단 받기 (스크립트 태그 방식, 파일로 열어도 동작) ----
+let rsSeq=0;
+function fetchRoster(code){
+  return new Promise((ok,fail)=>{
+    const cb='__roster'+Date.now()+'_'+(rsSeq++), s=document.createElement('script');
+    const timer=setTimeout(()=>{ cleanup(); fail(new Error('timeout')) }, 15000);
+    function cleanup(){ clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb]=res=>{ cleanup(); ok(res||{}) };
+    s.onerror=()=>{ cleanup(); fail(new Error('network')) };
+    s.src=RECORD_URL+(RECORD_URL.includes('?')?'&':'?')+'action=roster&code='+encodeURIComponent(code)+'&callback='+cb+'&_='+Date.now();
+    document.head.append(s);
+  });
+}
+function askCode(msg){
+  state.needCode=true; state.roster=null;
+  $('codePanel').style.display=''; $('codeMsg').textContent=msg||'';
+  $('codeIn').disabled=false; $('codeOk').disabled=false;
+  if(state.level) showNames(); updateStart();
+}
+async function tryCode(code){
+  $('codeOk').disabled=true; $('codeIn').disabled=true;
+  try{
+    const res=await fetchRoster(code);
+    if(res.ok){
+      saveCode(code); state.needCode=false; $('codePanel').style.display='none';
+      state.roster=parseRoster(rosterRows(res.roster), state.levels);
+      if(state.level) showNames(); else autoPick();
+      updateStart(); flush(); return;
+    }
+    saveCode('');
+    askCode(res.err==='locked' ? 'Too many tries. Wait 10 minutes.' : 'Wrong code. Try again.');
+  }catch(e){
+    // 기록 서버에 연결이 안 되면 기록 없이 플레이
+    state.needCode=false; state.roster=null; $('codePanel').style.display='none';
+    if(state.level) showNames(); updateStart();
+  }
+}
+// {반:[이름]} → 표 형태 (parseRoster가 반목록에 있는 반만 남김)
+function rosterRows(r){
+  const cs=Object.keys(r||{}); if(!cs.length) return null;
+  const n=Math.max(...cs.map(c=>r[c].length));
+  return [cs].concat(Array.from({length:n},(_,i)=>cs.map(c=>r[c][i]||'')));
+}
+$('codeForm').onsubmit=e=>{
+  e.preventDefault();
+  const v=$('codeIn').value.replace(/\D/g,'');
+  if(!v){ $('codeMsg').textContent='Type the numbers.'; return; }
+  $('codeIn').blur(); tryCode(v);
+};
 
 // ---- 기록 보내기 (실패하면 폰에 보관했다가 다음에 다시 보냄) ----
 let memQ=[], flushing=false, flushAgain=false;
 function getQ(){ try{ return JSON.parse(localStorage.getItem(Q_KEY)||'[]') }catch(e){ return memQ } }
 function setQ(q){ memQ=q.slice(-50); try{ localStorage.setItem(Q_KEY, JSON.stringify(memQ)) }catch(e){} }
 async function flush(){
-  if(!RECORD_URL) return;
+  if(!RECORD_URL || !loadCode()) return; // 코드 없이 보내면 서버가 버림
   if(flushing){ flushAgain=true; return; }
   flushing=true; flushAgain=false; const done=new Set();
   try{
     for(const r of getQ()){
-      await fetch(RECORD_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(r)});
+      await fetch(RECORD_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...r, k:loadCode()})});
       done.add(r.id);
     }
   }catch(e){ flushAgain=false; }
@@ -370,7 +437,6 @@ async function load(){
       if(/\/spreadsheets\/d\/(?!e\/)/.test(raw)){
         // 1) 반목록 탭에서 반 이름 읽기 → 2) 반마다 같은 이름의 탭 읽기
         let classes = null;
-        const rosterP = gvizRows(raw, '학생').catch(()=>null);
         try{
           const list = await gvizRows(raw, '반목록');
           if((list[0][0]||'').trim()==='반명') classes = list.slice(1).map(r=>(r[0]||'').trim()).filter(Boolean);
@@ -378,7 +444,6 @@ async function load(){
         if(classes && classes.length){
           const per = await Promise.all(classes.map(c=>gvizRows(raw,c).then(rows=>toWords(rows).map(x=>({...x,lv:c}))).catch(()=>[])));
           w = per.flat(); state.order = classes;
-          state.roster = parseRoster(await rosterP, classes);
         } else {
           w = toWords(await gvizRows(raw));
         }
@@ -413,8 +478,11 @@ function setWords(w){
     b.onclick=()=>{ state.level=lv; [...box.children].forEach(c=>c.classList.toggle('sel',c===b)); showNames(); showDays(); };
     box.append(b);
   });
-  // 이 폰에서 전에 고른 반·이름이 있으면 바로 선택해 둠
-  const me=loadMe(), i=me ? seen.indexOf(me.c) : -1;
+  if(RECORD_URL){ const c=loadCode(); c ? tryCode(c) : askCode(); }
+}
+// 이 폰에서 전에 고른 반·이름이 있으면 바로 선택해 둠
+function autoPick(){
+  const box=$('levels'), me=loadMe(), i=me ? state.levels.indexOf(me.c) : -1;
   if(i>=0 && (namesOf(me.c)||[]).includes(me.n) && !box.children[i].disabled){
     state.auto=true; box.children[i].click(); state.auto=false;
   }
