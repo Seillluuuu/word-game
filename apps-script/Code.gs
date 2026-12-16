@@ -17,9 +17,10 @@
 const WORD_SHEET_ID = '1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk'; // 단어 시트 (setup 때 반 이름만 읽음)
 const TZ = 'Asia/Seoul';
 const WEEKS = 8; // '주별' 탭에 보여줄 최근 주 수
+const GAME_URL = 'https://seillluuuu.github.io/word-game/';
 const MAX_FAILS = 30; // 10분 동안 코드가 이만큼 틀리면 10분간 잠금
 
-const LOG = '기록', SUM = '학생별', WEEK = '주별', ROSTER = '학생', CONF = '설정';
+const LOG = '기록', SUM = '학생별', WEEK = '주별', ROSTER = '학생', CONF = '설정', HEALTH = '점검';
 const LOG_HEAD = ['시간', '반', '이름', '날짜', '방향', '방식', '구분', '문제수', '맞힘', '한번에 맞힘', '정답률', '틀린 단어', '중단', 'ID'];
 
 function setup() {
@@ -54,11 +55,62 @@ function setup() {
     .filter(t => t.getHandlerFunction() === 'updateSummary')
     .forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('updateSummary').timeBased().everyHours(1).create();
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'healthCheck')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('healthCheck').timeBased().everyDays(1).atHour(8).inTimezone(TZ).create();
   updateSummary();
+  healthCheck();
+}
+
+// ===== 매일 아침 8시 자동 점검 → '점검' 탭 (아침 점검 예약 작업이 이 탭을 읽는다) =====
+// 이름·코드 같은 개인정보는 쓰지 않고 개수와 통과 여부만 적는다.
+function healthCheck() {
+  const rows = [];
+  const add = (ok, what, detail) => rows.push([new Date(), ok ? 'ok' : 'ERROR', what, detail || '']);
+  const get = (u, o) => UrlFetchApp.fetch(u, Object.assign({ muteHttpExceptions: true }, o || {}));
+  const code = academyCode_();
+  let recUrl = '';
+  try {
+    const r = get(GAME_URL + '?_=' + Date.now()), b = r.getContentText();
+    add(r.getResponseCode() === 200 && b.includes('You Will'), '게임 사이트 열림', 'HTTP ' + r.getResponseCode());
+    recUrl = ((b.match(/const RECORD_URL = "([^"]*)"/) || [])[1] || '');
+    add(!!recUrl, '게임에 기록 서버 주소 있음', recUrl ? '' : 'RECORD_URL 비어 있음 → 기록 안 남음');
+  } catch (e) { add(false, '게임 사이트 열림', String(e).slice(0, 100)); }
+  try {
+    const r = get('https://docs.google.com/spreadsheets/d/' + WORD_SHEET_ID + '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent('반목록'), { followRedirects: false });
+    const ok = r.getResponseCode() === 200 && /^"?반명/.test(r.getContentText());
+    add(ok, '단어 시트 공개 상태 (게임이 읽을 수 있음)', 'HTTP ' + r.getResponseCode());
+  } catch (e) { add(false, '단어 시트 공개 상태', String(e).slice(0, 100)); }
+  try {
+    const r = get('https://docs.google.com/spreadsheets/d/' + SpreadsheetApp.getActive().getId() + '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(CONF), { followRedirects: false });
+    const open = r.getResponseCode() === 200 && r.getContentText().includes('학원 코드');
+    add(!open, '기록 시트 비공개 상태', open ? '로그인 없이 열림! 공유 → 일반 액세스 → 제한됨으로 바꾸고 학원 코드도 바꿀 것' : 'HTTP ' + r.getResponseCode());
+  } catch (e) { add(false, '기록 시트 비공개 상태', String(e).slice(0, 100)); }
+  add(/^\d{4,8}$/.test(code), '학원 코드 설정됨', '');
+  const ros = roster_() || {};
+  add(Object.keys(ros).length > 0, '학생 명단', Object.keys(ros).length + '개 반, ' + Object.values(ros).reduce((s, a) => s + a.length, 0) + '명');
+  if (recUrl) {
+    try {
+      const r = get(recUrl + '?action=ping');
+      add(/"ok":true/.test(r.getContentText()), '기록 서버 응답 (ping)', 'HTTP ' + r.getResponseCode());
+      const g = get(recUrl + '?action=roster&code=' + encodeURIComponent(code));
+      let n = -1; try { n = Object.keys(JSON.parse(g.getContentText()).roster || {}).length; } catch (e) {}
+      add(n === Object.keys(ros).length, '학원 코드로 명단 받기', n < 0 ? '실패' : n + '개 반');
+      const p = get(recUrl, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ k: code, test: true }) });
+      add(p.getContentText() === 'test-ok', '기록 전송 경로 (저장 없이 시험)', p.getContentText().slice(0, 40));
+    } catch (e) { add(false, '기록 서버', String(e).slice(0, 100)); }
+  }
+  const last = sheet_(LOG).getLastRow() > 1 ? sheet_(LOG).getRange(sheet_(LOG).getLastRow(), 1).getValue() : '';
+  add(true, '마지막 기록', last instanceof Date ? Utilities.formatDate(last, TZ, 'yyyy-MM-dd HH:mm') : '아직 없음');
+  writeTable_(SpreadsheetApp.getActive(), HEALTH, ['시간', '결과', '항목', '내용'], rows,
+    sh => sh.getRange(2, 1, Math.max(rows.length, 1), 1).setNumberFormat('yyyy-mm-dd hh:mm'),
+    ' (매일 아침 8시 자동 점검, 메뉴 [단어게임]에서 바로 실행)');
+  return rows;
 }
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('단어게임').addItem('요약 지금 새로고침', 'updateSummary').addToUi();
+  SpreadsheetApp.getUi().createMenu('단어게임').addItem('요약 지금 새로고침', 'updateSummary').addItem('점검 지금 실행', 'healthCheck').addToUi();
 }
 
 function sheet_(name) {
@@ -137,6 +189,7 @@ function doPost(e) {
     const txt = s => "'" + s; // 시트가 12/8 같은 값을 날짜·수식으로 바꾸지 않게 텍스트로 저장
     const chk = checkCode_(d.k);
     if (chk !== 'ok') return out_(chk === 'locked' ? 'locked' : 'badcode');
+    if (d.test) return out_('test-ok'); // 매일 점검용: 코드 확인까지만 하고 저장하지 않음
     const c = str(d.c, 40), n = str(d.n, 40), id = str(d.id, 40);
     const total = num(d.total), right = Math.min(num(d.right), total), first = Math.min(num(d.first), right);
     if (!c || !n || !total) return out_('bad');
@@ -300,13 +353,13 @@ function writeWrongWords_(ss, students, recs) {
   writeTable_(ss, WRONG, head, rows, sh => sh.getRange(2, 6, Math.max(rows.length, 1), 1).setNumberFormat('yyyy-mm-dd'));
 }
 
-function writeTable_(ss, name, head, rows, fmt) {
+function writeTable_(ss, name, head, rows, fmt, note) {
   const sh = sheet_(name);
   sh.clear();
   sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
   if (rows.length) sh.getRange(2, 1, rows.length, head.length).setValues(rows);
   sh.setFrozenRows(1);
   if (fmt) fmt(sh);
-  sh.getRange(rows.length + 3, 1).setValue('업데이트: ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') + ' (1시간마다 자동, 메뉴 [단어게임]에서 바로 새로고침)')
+  sh.getRange(rows.length + 3, 1).setValue('업데이트: ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') + (note || ' (1시간마다 자동, 메뉴 [단어게임]에서 바로 새로고침)'))
     .setFontColor('#888888');
 }

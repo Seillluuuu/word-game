@@ -3,7 +3,11 @@
 
 사용법:
   python3 check.py grid2json <구글시트 get_spreadsheet 결과.json> <출력 snapshot.json>
-  python3 check.py run --old snapshot.json --new new.json --html <word-game/index.html> [--out report.json]
+  python3 check.py run --old snapshot.json --new new.json --html <word-game/index.html>
+                       [--roster roster.json] [--health health.json] [--out report.json]
+
+  roster.json / health.json: 비공개 기록 시트의 '학생' / '점검' 탭을 get_values 한 결과 그대로.
+  (학생 이름이 들어 있으니 저장소 밖 임시 폴더에 두고 커밋하지 말 것. 보고서에는 개수만 적힌다.)
 
 grid 결과는 get_spreadsheet(includeGridData=true,
   fields=["sheets.properties.title","sheets.data.rowData.values.formattedValue"]) 의 출력.
@@ -36,9 +40,16 @@ def class_list(tabs):
     if not rows or (rows[0][0] if rows[0] else '').strip() != '반명': return None
     return [r[0].strip() for r in rows[1:] if r and r[0].strip()]
 
-def roster_of(tabs):
-    """'학생' 탭 → {반: [이름...]} (중복 포함). 탭이 없으면 None."""
-    rows = tabs.get('학생')
+def load_rows(path):
+    """get_values 결과(JSON) 또는 [[...]] → 행 목록. 없으면 None."""
+    if not path: return None
+    raw = json.load(open(path, encoding='utf-8'))
+    if isinstance(raw, list) and raw and isinstance(raw[0], dict) and 'text' in raw[0]: raw = json.loads(raw[0]['text'])
+    if isinstance(raw, dict): raw = raw.get('content', raw).get('values', [])
+    return [[str(c) for c in r] for r in raw]
+
+def roster_of(rows):
+    """기록 시트 '학생' 탭 행 → {반: [이름...]} (중복 포함). 없으면 None."""
     if not rows: return None
     out = {}
     for j, h in enumerate(rows[0]):
@@ -104,7 +115,7 @@ def diff(old, new):
     return lines
 
 # ---------- 검증 1: 시트 데이터 규칙 ----------
-def check_data(new):
+def check_data(new, roster=None):
     errs, warns = [], []
     tabs = new['tabs']
     classes = class_list(tabs)
@@ -118,17 +129,17 @@ def check_data(new):
             near = lower.get(c.strip().lower())
             errs.append(f"반목록의 '{c}'와 똑같은 이름의 탭이 없음" + (f" (비슷한 탭: '{near}' → 대소문자/띄어쓰기 맞추기)" if near else '') + ' → 이 반은 "단어 없음"')
     for t in tabs:
-        if t not in ('반목록', '학생') and t not in classes: warns.append(f"탭 '{t}'가 반목록에 없음 → 게임에 안 나옴")
-    # 학생 명단 ('학생' 탭: 1행 = 반 이름, 아래로 영어 이름)
-    roster = roster_of(tabs)
+        if t == '학생': errs.append("공개 단어 시트에 '학생' 탭이 있음 → 아이들 이름이 공개됨. 이 탭을 지우고 명단은 기록 시트 '학생' 탭에만 둘 것")
+        elif t != '반목록' and t not in classes: warns.append(f"탭 '{t}'가 반목록에 없음 → 게임에 안 나옴")
+    # 학생 명단 (비공개 기록 시트 '학생' 탭). 보고서는 공개 저장소에 올라가므로 이름은 적지 않는다.
     if roster is not None:
         for c in roster:
-            if c not in classes: warns.append(f"'학생' 탭의 '{c}' 반이 반목록에 없음 → 이 반 학생은 이름을 고를 수 없음")
+            if c not in classes: warns.append(f"기록 시트 '학생' 탭의 '{c}' 반이 반목록에 없음 → 이 반 학생은 게임에 안 나옴")
         for c in classes:
-            if c not in roster: warns.append(f"[{c}] '학생' 탭에 명단이 없음 → 이름 선택 없이 진행, 기록 안 남음")
+            if not roster.get(c): warns.append(f"[{c}] 기록 시트 '학생' 탭에 명단이 없음 → 이름 선택 없이 진행, 기록 안 남음")
         for c, names in roster.items():
-            d = [n for n, k in Counter(names).items() if k > 1]
-            if d: warns.append(f"[{c}] '학생' 탭에 같은 이름 중복: {', '.join(d)} → 기록이 섞임")
+            d = sum(1 for n, k in Counter(names).items() if k > 1)
+            if d: warns.append(f"[{c}] 기록 시트 '학생' 탭에 같은 이름 중복 {d}건 → 기록이 섞임")
     for c in classes:
         rows = tabs.get(c)
         if rows is None: continue
@@ -180,10 +191,15 @@ def gviz_body(rows):
     return {'status': 'ok', 'table': {'cols': [{'label': c} for c in pad(rows[0])],
             'rows': [{'c': [({'v': v} if v != '' else None) for v in pad(r)]} for r in rows[1:]]}}
 
-def ui_tests(new, html, classes, focus):
+TEST_CODE = '0000-test'  # 가짜 기록 서버에서만 쓰는 코드 (진짜 서버에는 절대 안 보냄)
+
+def ui_tests(new, html, classes, focus, roster=None):
     from playwright.sync_api import sync_playwright
     tabs = new['tabs']
     results = {'round2': [], 'round3': []}
+    roster = roster or {}
+    posts = []
+    rec_url = (re.search(r'const RECORD_URL = "([^"]*)"', open(html, encoding='utf-8').read()) or [None, ''])[1]
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(viewport={'width': 390, 'height': 900})
@@ -197,10 +213,33 @@ def ui_tests(new, html, classes, focus):
             else:
                 body = gviz_body(tabs.get(sh) if sh else tabs.get('반목록'))
             route.fulfill(status=200, content_type='application/javascript', body=f'{cb}({json.dumps(body, ensure_ascii=False)});')
+        def rec_handler(route):
+            # 진짜 기록 서버 대신 응답 (점검 때마다 가짜 기록이 쌓이지 않게)
+            req = route.request
+            if req.method == 'POST':
+                try: posts.append(json.loads(req.post_data or '{}'))
+                except Exception: posts.append({})
+                return route.fulfill(status=200, body='ok')
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(req.url).query)
+            cb = q.get('callback', [''])[0]
+            res = {'ok': True, 'roster': {c: list(dict.fromkeys(n)) for c, n in roster.items()}} if q.get('code', [''])[0] == TEST_CODE else {'ok': False, 'err': 'bad'}
+            route.fulfill(status=200, content_type='application/javascript', body=f'{cb}({json.dumps(res, ensure_ascii=False)});')
         pg.route('https://docs.google.com/**', handler)
         pg.route('https://fonts.**', lambda r: r.abort())
-        pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(500)
+        pg.route('https://script.google.com/**', rec_handler)
+        pg.route('https://script.googleusercontent.com/**', lambda r: r.abort())
         R2 = results['round2']
+        if rec_url:
+            # 처음 여는 폰: 코드 칸이 나오고 시작 버튼이 잠겨야 함
+            pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(500)
+            okc = pg.is_visible('#codePanel') and pg.is_disabled('#start')
+            R2.append(('ok' if okc else 'ERROR') + ': 처음 여는 폰에 학원 코드 칸 표시 + 시작 잠김')
+            pg.evaluate(f"localStorage.setItem('ywe.code', {json.dumps(TEST_CODE)})")
+        else:
+            R2.append('ERROR: 게임에 RECORD_URL이 비어 있음 → 학생 기록이 안 남음')
+        pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(800)
+        if rec_url:
+            R2.append(('ok' if not pg.is_visible('#codePanel') else 'ERROR') + ': 코드 저장된 폰은 코드 칸 없이 명단 받음')
         status_vis = pg.is_visible('#status')
         R2.append(('ok' if not status_vis else 'ERROR') + ': 시트 연결 ' + ('성공(상태문구 숨김)' if not status_vis else '실패 → ' + pg.inner_text('#status')))
         btns = pg.locator('#levels .lv')
@@ -223,12 +262,12 @@ def ui_tests(new, html, classes, focus):
             exp_labels = [day_label(d) for d in exp_days] if any(exp_days) else ['All']
             okd = got_labels == exp_labels
             R2.append(('ok' if okd else 'ERROR') + f': [{c}] 날짜 버튼 {", ".join(got_labels)}' + ('' if okd else f' (기대 {", ".join(exp_labels)})'))
-            roster = roster_of(tabs) or {}
             exp_names = list(dict.fromkeys(roster.get(c, [])))
             got_names = [x.strip() for x in pg.locator('#names .lv').all_inner_texts()] if pg.is_visible('#namePanel') else []
             if pg.locator('#namePanel').count() and (exp_names or got_names):  # 이름 기능이 있는 버전에서만
                 okn = got_names == exp_names
-                R2.append(('ok' if okn else 'ERROR') + f': [{c}] 이름 버튼 {len(got_names)}개' + ('' if okn else f' (화면 {got_names} / 시트 {exp_names})'))
+                # 이름은 보고서(공개 저장소)에 적지 않고 개수만
+                R2.append(('ok' if okn else 'ERROR') + f': [{c}] 이름 버튼 {len(got_names)}개' + ('' if okn else f' (명단은 {len(exp_names)}명, 순서나 철자 다름)'))
         # 3라운드: 변경된 날짜(없으면 각 반 최신 날짜)를 실제로 끝까지 풀어보기
         R3 = results['round3']
         for c, day, depth in focus:
@@ -238,7 +277,7 @@ def ui_tests(new, html, classes, focus):
             combos = [('ko2en','type'),('ko2en','tile'),('en2ko','type'),('en2ko','tile')] if depth == 'full' else [('ko2en','type')]
             for direction, mode in combos:
                 if True:
-                    pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(300)
+                    pg.goto('file://' + html); pg.wait_for_selector('#levels .lv', timeout=10000); pg.wait_for_timeout(600)
                     pg.locator('#levels .lv').nth(ci).click()
                     lbl = day_label(day) if day else 'All'
                     found = False
@@ -254,6 +293,9 @@ def ui_tests(new, html, classes, focus):
                         pg.locator('#names .lv').first.click()
                     pg.click('#dirs button >> nth=' + ('0' if direction == 'ko2en' else '1'))
                     pg.click('#modes button >> nth=' + ('0' if mode == 'type' else '1'))
+                    if pg.is_disabled('#start'):
+                        R3.append(f'ERROR: [{c}] {lbl} 시작 버튼이 안 눌림 ("{pg.inner_text("#start")}")'); break
+                    sent_before = len(posts)
                     pg.click('#start'); pg.wait_for_timeout(100)
                     amap = {}
                     for w in ws:
@@ -283,22 +325,48 @@ def ui_tests(new, html, classes, focus):
                     if not fails:
                         st = pg.inner_text('#scoreT') if pg.is_visible('#scoreT') else ''
                         if 'All correct' not in st: fails.append(f'결과 화면 문구 이상: "{st}"')
+                        named = pg.locator('#names .lv.sel').count() > 0 if rec_url else False
+                        if named:
+                            pg.wait_for_timeout(500)
+                            new_posts = posts[sent_before:]
+                            p0 = new_posts[0] if new_posts else {}
+                            if len(new_posts) != 1: fails.append(f'기록 전송 {len(new_posts)}번 (1번이어야 함)')
+                            elif not (p0.get('c') == c and p0.get('total') == len(ws) and p0.get('right') == len(ws) and p0.get('k') == TEST_CODE and p0.get('n')):
+                                fails.append(f"기록 내용 이상 (반 {p0.get('c')}, 문제 {p0.get('total')}, 맞힘 {p0.get('right')})")
                     tag = {'ko2en': 'Korean→English', 'en2ko': 'English→Korean'}[direction] + ' / ' + {'type': 'Keyboard', 'tile': 'Card'}[mode]
-                    R3.append(('ok' if not fails else 'ERROR') + f': [{c}] {lbl} {len(ws)}문제 {tag}' + ('' if not fails else ' → ' + '; '.join(fails)))
+                    R3.append(('ok' if not fails else 'ERROR') + f': [{c}] {lbl} {len(ws)}문제 {tag}' + (' + 기록 전송' if named and not fails else '') + ('' if not fails else ' → ' + '; '.join(fails)))
         if errs: results['round2'].append('ERROR: 자바스크립트 오류 ' + '; '.join(errs[:3]))
         b.close()
     return results
+
+# ---------- 검증 4: 기록 시트 '점검' 탭 (Apps Script가 매일 8시에 라이브 확인) ----------
+def health_lines(rows, now=None):
+    if not rows: return ["ERROR: 기록 시트 '점검' 탭을 못 읽음 → Apps Script 자동 점검이 안 돌았거나 탭이 없음"]
+    now = now or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).replace(tzinfo=None)
+    out, newest = [], None
+    for r in rows[1:]:
+        if len(r) < 3 or r[1] not in ('ok', 'ERROR'): continue
+        try:
+            t = datetime.datetime.strptime(r[0][:16], '%Y-%m-%d %H:%M'); newest = max(newest or t, t)
+        except Exception: pass
+        out.append(f"{r[1]}: {r[2]}" + (f" ({r[3]})" if len(r) > 3 and r[3] else ''))
+    if newest is None: return ["ERROR: '점검' 탭에 결과가 없음"] + out
+    age = (now - newest).total_seconds() / 3600
+    head = ('ok' if age <= 26 else 'ERROR') + f': Apps Script 자동 점검 시각 {newest:%m-%d %H:%M}' + ('' if age <= 26 else f' ({int(age)}시간 전 → 매일 8시 트리거가 멈춘 듯)')
+    return [head] + out
 
 def main():
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd')
     g = sub.add_parser('grid2json'); g.add_argument('src'); g.add_argument('dst')
     r = sub.add_parser('run'); r.add_argument('--old'); r.add_argument('--new', required=True); r.add_argument('--html', required=True); r.add_argument('--out')
+    r.add_argument('--roster'); r.add_argument('--health')
     a = ap.parse_args()
     if a.cmd == 'grid2json': return grid2json(a.src, a.dst)
     new = json.load(open(a.new, encoding='utf-8'))
     old = json.load(open(a.old, encoding='utf-8')) if a.old else {'tabs': {}}
     changes = diff(old, new)
-    e1, w1, classes = check_data(new)
+    roster = roster_of(load_rows(a.roster)) if a.roster else None
+    e1, w1, classes = check_data(new, roster)
     # 테스트 대상: 변경된 (반, 날짜). 없으면 각 반의 최신 날짜
     focus = []
     ot = old.get('tabs', {})
@@ -316,8 +384,10 @@ def main():
         for c in classes or []:
             nw = [w for w in words_of(new['tabs'].get(c, []))[0] if w['ko'] and w['en']]
             if nw: focus.append((c, nw[-1]['day'], 'quick'))
-    ui = ui_tests(new, a.html, classes or [], focus) if classes else {'round2': ['ERROR: 반목록 문제로 화면 테스트 생략'], 'round3': []}
+    ui = ui_tests(new, a.html, classes or [], focus, roster) if classes else {'round2': ['ERROR: 반목록 문제로 화면 테스트 생략'], 'round3': []}
     rep = {'changes': changes, 'round1_errors': e1, 'round1_warnings': w1, 'round2': ui['round2'], 'round3': ui['round3']}
+    if a.health is not None: rep['round4'] = health_lines(load_rows(a.health))
+    if roster is None: rep['round1_warnings'].append("기록 시트 '학생' 명단을 안 넘김(--roster) → 이름 버튼 검사 생략")
     out = json.dumps(rep, ensure_ascii=False, indent=1)
     if a.out: open(a.out, 'w', encoding='utf-8').write(out)
     print(out)
