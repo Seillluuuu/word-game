@@ -26,7 +26,9 @@
 | 게임 (공개) | https://seillluuuu.github.io/word-game/ |
 | 저장소 | https://github.com/Seillluuuu/word-game (계정 이름은 l 세 개: `Seillluuuu`) |
 | 단어 시트 | https://docs.google.com/spreadsheets/d/1bocZuP_ZQhVWdxCxXgoLdwCK1-ke9NYYSxk48hwQMMk/edit (세일 소유, "링크 있는 모든 사용자: 뷰어") |
-| 기록용 시트 | **아직 없음** (만들어야 함, 비공개) |
+| 기록용 시트 | https://docs.google.com/spreadsheets/d/1KG61u46M4-9GkIpWUxSEhps7QWOvXvcEAucyKY5AxAw/edit (세일 소유, 비공개. 탭: 설정·학생·기록·학생별·주별. 학원 코드는 '설정' B1, 문서에 적지 말 것) |
+| 기록 스크립트 | https://script.google.com/d/1qwhg79bbIEkmTHH4_dVyhUOZRKTcCMEiFcf4Zc1GRJtDT2w6j99iMhyj/edit (clasp: `ops/apps-script`, `.clasp.json`) |
+| 웹 앱 (/exec) | 배포 ID `AKfycbx0-npsuR1xSwh50pBIe-swQijHaLqGs9INoNJ5yJouEDMx3P8Xdp0P9ypAjV4X3_Np`. 코드 고친 뒤 `clasp push` → `clasp update-deployment <배포ID>` (URL 그대로 유지) |
 
 ### 브랜치
 
@@ -80,7 +82,7 @@
 ### 남은 일 (순서대로)
 1. ~~명단 위치~~ **결정 (2026-12-16): 비공개 기록 시트 '학생' 탭 + Apps Script `doGet`(JSONP) + 학원 코드.** 코드는 기록 시트 '설정' 탭 B1 (setup이 4자리를 만들어 넣음). 아이들은 폰에서 처음 한 번 입력. 코드가 10분에 30번 틀리면 10분 잠김(전체 기준이라 장난으로 잠글 수는 있음). `doPost`도 코드를 확인한다. 서버 연결이 안 되면 기록 없이 플레이. 공개 단어 시트의 '학생' 탭은 더 이상 읽지 않는다. (참고: 명단 tsv가 공개 저장소 ops 히스토리 커밋 dac6d5e에 남아 있다. 실명 아닌 학원 영어 이름이라 히스토리 재작성은 안 하기로 함)
 2. **[친구 확인 필요] `Great` 반.** 명단에는 있는데 반목록과 단어 탭에는 없다.
-3. 기록용 스프레드시트 생성 → Code.gs 설치 → `setup` 실행 → 웹 앱 배포(실행: 나 / 액세스: 모든 사용자) → `/exec` URL을 `student-records`의 `RECORD_URL`에 넣는다.
+3. ~~(2026-12-16 완료: clasp로 생성·push·setup·배포, RECORD_URL 연결)~~ 기록용 스프레드시트 생성 → Code.gs 설치 → `setup` 실행 → 웹 앱 배포(실행: 나 / 액세스: 모든 사용자) → `/exec` URL을 `student-records`의 `RECORD_URL`에 넣는다.
    - Claude Code에서는 `clasp`(`npm i -g @google/clasp`)로 생성, push, 배포를 터미널에서 할 수 있다. 세일이 할 일은 `clasp login`(브라우저 로그인)과 https://script.google.com/home/usersettings 에서 "Google Apps Script API" 켜기뿐이다.
    - 권한 승인 화면이나 로그인은 세일이 직접 눌러야 한다. 대신 누르지 말 것.
 4. 명단 반영(1번 결정에 따라 '학생' 탭 또는 기록 시트) → 실제 폰에서 처음부터 끝까지 테스트(이름 선택 → 게임 → 기록 시트에 줄이 생기는지 → 비행기 모드에서 끝낸 뒤 재접속하면 다시 전송되는지).
