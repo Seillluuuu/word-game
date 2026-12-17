@@ -83,7 +83,7 @@ button{font:inherit;cursor:pointer;border:0}
   <!-- 시작 화면 -->
   <section class="screen on" id="home">
     <div class="panel" id="codePanel" style="display:none">
-      <p class="label">Enter the code from your teacher</p>
+      <p class="label">Enter YOU WILL code</p>
       <form class="code" id="codeForm" autocomplete="off">
         <input id="codeIn" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="Code">
         <button class="big" id="codeOk" type="submit">OK</button>
@@ -673,18 +673,20 @@ function buildMoles(w){
     b.onclick=()=>whack(b);
     ms.push(b);
   }
-  let tick=0, lastRight=-9;
+  // 정답은 처음엔 안 나오고 2~3번째 튀어오를 때부터, 그 뒤로도 2~3번에 한 번은 꼭 나옴
+  let tick=0, nextRight=2+(Math.random()*2|0);
   const pop=()=>{
     if(state.answered) return;
     tick++;
     const down=ms.filter(b=>!b.classList.contains('up'));
     const showing=ms.filter(b=>b.classList.contains('up')).map(b=>b.dataset.v);
-    const n=Math.min(down.length, Math.random()<.5?1:2);
-    shuffle(down).slice(0,n).forEach(b=>{
-      let v;
-      if(!showing.includes(right) && (tick-lastRight>=2 || Math.random()<.45 || !wrongs.length)){ v=right; lastRight=tick; }
-      else v=shuffle(wrongs.filter(x=>!showing.includes(x)))[0]||right;
-      if(v===right) lastRight=tick;
+    const picked=shuffle(down).slice(0, Math.min(down.length, Math.random()<.5?1:2));
+    const wantRight = !showing.includes(right) && (tick>=nextRight || (tick>1 && Math.random()<.25) || !wrongs.length);
+    const rightAt = wantRight ? (Math.random()*picked.length|0) : -1; // 정답 자리도 랜덤
+    if(wantRight) nextRight=tick+2+(Math.random()*2|0);
+    picked.forEach((b,k)=>{
+      const v = k===rightAt ? right : (shuffle(wrongs.filter(x=>!showing.includes(x)))[0] || (showing.includes(right)?wrongs[0]:right));
+      if(!v) return;
       showing.push(v); b.dataset.v=v; b.firstChild.textContent=v;
       const L=[...v].length; b.firstChild.style.fontSize=(L<=6?18:L<=8?16:L<=10?14:12)+'px'; // 긴 단어는 작게 (한 줄에)
       b.classList.remove('hit','miss'); b.classList.add('up');
