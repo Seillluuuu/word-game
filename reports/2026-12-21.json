@@ -1,0 +1,65 @@
+{
+ "changes": [],
+ "round1_errors": [
+  "반목록의 'Bright'와 똑같은 이름의 탭이 없음 → 이 반은 \"단어 없음\""
+ ],
+ "round1_warnings": [
+  "탭 'Great'가 반목록에 없음 → 게임에 안 나옴",
+  "기록 시트 '학생' 탭의 'Great' 반이 반목록에 없음 → 이 반 학생은 게임에 안 나옴"
+ ],
+ "round2": [
+  "ok: 처음 여는 폰에 학원 코드 칸 표시 + 시작 잠김",
+  "ok: 코드 저장된 폰은 코드 칸 없이 명단 받음",
+  "ok: 시트 연결 성공(상태문구 숨김)",
+  "ok: 반 버튼 12개",
+  "ok: [Awesome] 날짜 버튼 Dec 16",
+  "ok: [Awesome] 이름 버튼 2개",
+  "ok: [Amazing] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Amazing] 이름 버튼 6개",
+  "ok: [Brilliant] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brilliant] 이름 버튼 4개",
+  "ok: [Cool] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Cool] 이름 버튼 5개",
+  "ok: [Brave] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brave] 이름 버튼 5개",
+  "ok: [Dreamy] 날짜 버튼 Dec 15",
+  "ok: [Dreamy] 이름 버튼 6개",
+  "ok: [Excellent] 날짜 버튼 Dec 15",
+  "ok: [Excellent] 이름 버튼 4개",
+  "ok: [Fantastic] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Fantastic] 이름 버튼 3개",
+  "ok: [Wise] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Wise] 이름 버튼 2개",
+  "ok: [Diligent] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Diligent] 이름 버튼 2개",
+  "ok: [Clever] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Clever] 이름 버튼 6개",
+  "ok: [Bright] 단어 없음 → 버튼 비활성"
+ ],
+ "round3": [
+  "ok: [Awesome] Dec 16 10문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Amazing] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Brilliant] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Cool] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Brave] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Dreamy] Dec 15 15문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Excellent] Dec 15 20문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Fantastic] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Wise] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Diligent] Dec 9 4문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Clever] Dec 9 4문제 Korean→English / Keyboard + 기록 전송"
+ ],
+ "round4": [
+  "ok: Apps Script 자동 점검 시각 12-21 08:02",
+  "ok: 게임 사이트 열림 (HTTP 200)",
+  "ok: 게임에 기록 서버 주소 있음",
+  "ok: 단어 시트 공개 상태 (게임이 읽을 수 있음) (HTTP 200)",
+  "ok: 기록 시트 비공개 상태 (HTTP 401)",
+  "ok: 학원 코드 설정됨",
+  "ok: 학생 명단 (13개 반, 55명)",
+  "ok: 기록 서버 응답 (ping) (HTTP 200)",
+  "ok: 학원 코드로 명단 받기 (13개 반)",
+  "ok: 기록 전송 경로 (저장 없이 시험) (test-ok)",
+  "ok: 마지막 기록 (2026-12-17 20:21)"
+ ]
+}
