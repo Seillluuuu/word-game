@@ -1,0 +1,69 @@
+{
+ "changes": [
+  "[Dreamy] Dec 17 추가 15개: 축축한, 약간 젖은=damp, 땀, 땀을 흘리다=sweat, 목구멍, 목=throat, 자신감 있는=confident, 관객, 청중=audience, 줄,열=row, 발표=presentation, 편안한=comfortable, 주, 일주일=week, 연습하다, 연습=practice, ~쪽으로=toward, 사라지다=disappear, 어쩌면, 아마도=perhaps, 어느 곳이든, 어떤 것이든=whichever, 방향=direction",
+  "[Excellent] Dec 17 추가 20개: 바로 그때=just then, 맹세하다, 욕하다=swear, 폭발하다=explode, 공급하다, 공급=supply, 변명,핑계,용서하다=excuse, 입어보다=try on, 의상, 옷차림=outfit, ~?까지=until, 입었다=wore, ~화지 않는게 좋을 것이다=better not be, 머리, 향하다=head, 가장 나쁜, 최악의=worst, 적, 원수=enemy, 거리=distance, 시야, 광경=sight, 시력,시야=vision, 합치다=combine, 판단하다=judge, 사고=accident, 병=disease"
+ ],
+ "round1_errors": [
+  "반목록의 'Bright'와 똑같은 이름의 탭이 없음 → 이 반은 \"단어 없음\""
+ ],
+ "round1_warnings": [
+  "탭 'Great'가 반목록에 없음 → 게임에 안 나옴",
+  "기록 시트 '학생' 탭의 'Great' 반이 반목록에 없음 → 이 반 학생은 게임에 안 나옴"
+ ],
+ "round2": [
+  "ok: 처음 여는 폰에 학원 코드 칸 표시 + 시작 잠김",
+  "ok: 코드 저장된 폰은 코드 칸 없이 명단 받음",
+  "ok: 시트 연결 성공(상태문구 숨김)",
+  "ok: 반 버튼 12개",
+  "ok: [Awesome] 날짜 버튼 Dec 16",
+  "ok: [Awesome] 이름 버튼 2개",
+  "ok: [Amazing] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Amazing] 이름 버튼 6개",
+  "ok: [Brilliant] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brilliant] 이름 버튼 4개",
+  "ok: [Cool] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Cool] 이름 버튼 5개",
+  "ok: [Brave] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Brave] 이름 버튼 5개",
+  "ok: [Dreamy] 날짜 버튼 Dec 15, Dec 17",
+  "ok: [Dreamy] 이름 버튼 6개",
+  "ok: [Excellent] 날짜 버튼 Dec 15, Dec 17",
+  "ok: [Excellent] 이름 버튼 4개",
+  "ok: [Fantastic] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Fantastic] 이름 버튼 3개",
+  "ok: [Wise] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Wise] 이름 버튼 2개",
+  "ok: [Diligent] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Diligent] 이름 버튼 2개",
+  "ok: [Clever] 날짜 버튼 Dec 8, Dec 9",
+  "ok: [Clever] 이름 버튼 6개",
+  "ok: [Bright] 단어 없음 → 버튼 비활성"
+ ],
+ "round3": [
+  "ok: [Dreamy] Dec 17 15문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Dreamy] Dec 17 15문제 Korean→English / Card + 기록 전송",
+  "ok: [Dreamy] Dec 17 15문제 English→Korean / Keyboard + 기록 전송",
+  "ok: [Dreamy] Dec 17 15문제 English→Korean / Card + 기록 전송",
+  "ok: [Dreamy] Dec 17 15문제 Korean→English / Mole + 기록 전송",
+  "ok: [Dreamy] Dec 17 15문제 Korean→English / Rain + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 Korean→English / Keyboard + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 Korean→English / Card + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 English→Korean / Keyboard + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 English→Korean / Card + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 Korean→English / Mole + 기록 전송",
+  "ok: [Excellent] Dec 17 20문제 Korean→English / Rain + 기록 전송"
+ ],
+ "round4": [
+  "ok: Apps Script 자동 점검 시각 12-22 08:02",
+  "ok: 게임 사이트 열림 (HTTP 200)",
+  "ok: 게임에 기록 서버 주소 있음",
+  "ok: 단어 시트 공개 상태 (게임이 읽을 수 있음) (HTTP 200)",
+  "ok: 기록 시트 비공개 상태 (HTTP 401)",
+  "ok: 학원 코드 설정됨",
+  "ok: 학생 명단 (13개 반, 55명)",
+  "ok: 기록 서버 응답 (ping) (HTTP 200)",
+  "ok: 학원 코드로 명단 받기 (13개 반)",
+  "ok: 기록 전송 경로 (저장 없이 시험) (test-ok)",
+  "ok: 마지막 기록 (2026-12-21 22:28)"
+ ]
+}
